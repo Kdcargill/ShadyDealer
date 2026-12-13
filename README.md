@@ -28,7 +28,7 @@ A rogue supplies addon for **World of Warcraft: Forever**. It has its own menu w
 `/shady` or `/sd` opens or closes the menu window. It's also in the game's Options > AddOns list. Either one works with the other commands: `/shady vendor`, `/shady arrow` (hide the arrow, or show the way again), `/shady list`, `/shady steps` (step-by-step guide for everything), `/shady status` (what ShadyDealer sees), `/shady buy` and `/shady bar`.
 
 ## Install
-1. Download the latest `ShadyDealer-x.y.z.zip` from [Releases](https://github.com/Kdcargill/ShadyDealer/releases).
+1. Download the latest `ShadyDealer-v….zip` from [Releases](https://github.com/Kdcargill/ShadyDealer/releases).
 2. Unzip it into `World of Warcraft\_forever_\Interface\AddOns\` so you have `AddOns\ShadyDealer\ShadyDealer.toc`.
 3. Restart the game or type `/reload`, then type `/sd`.
 

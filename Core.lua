@@ -5,6 +5,7 @@ _G.ShadyDealer = SD
 SD.version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version") or "1.0.0"
 -- A copy straight from the repository still has the packager's placeholder.
 if SD.version:find("@", 1, true) then SD.version = "dev" end
+SD.version = SD.version:gsub("^v", "")   -- release tags are "v1.0.0"; the window adds its own "v"
 
 local DEFAULTS = {
     targets = {},              -- [key] = how many to keep; filled from Data.lua defaults

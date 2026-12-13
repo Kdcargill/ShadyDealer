@@ -2,6 +2,10 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+### Fixed
+- The settings window showed the version as "vv1.0.0" in the release zip.
+
 ## [1.0.0] - 2026-12-13
 First public release.
 
