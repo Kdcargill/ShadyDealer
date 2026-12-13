@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/Kdcargill/ShadyDealer/actions/workflows/ci.yml/badge.svg)](https://github.com/Kdcargill/ShadyDealer/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![CurseForge](https://img.shields.io/badge/CurseForge-ShadyDealer-F16436?logo=curseforge&logoColor=white)](https://www.curseforge.com/wow/addons/shadydealer)
 
 A rogue supplies addon for **World of Warcraft: Forever**. It has its own menu window, drawn to look like EllesmereUI's options panel: a sidebar, a header with tabs, striped rows, switches, sliders and dropdowns, kept compact (760 x 480, slim rows). Every slider's number box can be typed in too: click it, type a number, and press Enter (Escape puts the old one back). Stock targets go up to 1000 that way, past the slider's 100. It is not part of EllesmereUI. If EllesmereUI is installed, ShadyDealer only borrows its accent color and font so the two match. Without it, ShadyDealer uses EllesmereUI's default bronze for WoW Forever.
 
@@ -44,7 +45,10 @@ A rogue supplies addon for **World of Warcraft: Forever**. It has its own menu w
 | **Tracker bar.** Size, layout and which buttons show. | |
 
 ## Install
-1. Download the latest `ShadyDealer-v….zip` from [Releases](https://github.com/Kdcargill/ShadyDealer/releases).
+**Easiest:** install ShadyDealer from [CurseForge](https://www.curseforge.com/wow/addons/shadydealer) with the CurseForge app, which also keeps it up to date.
+
+**By hand:**
+1. Download the latest `ShadyDealer-v….zip` from [Releases](https://github.com/Kdcargill/ShadyDealer/releases) (or the Files tab on CurseForge).
 2. Unzip it into `World of Warcraft\_forever_\Interface\AddOns\` so you have `AddOns\ShadyDealer\ShadyDealer.toc`.
 3. Restart the game or type `/reload`, then type `/sd`.
 
