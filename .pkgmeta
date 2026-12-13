@@ -14,3 +14,11 @@ ignore:
   - .gitattributes
   - CONTRIBUTING.md
   - CLAUDE.md
+
+# CurseForge links these on the project page as optional addons (slugs of the TOC's OptionalDeps).
+optional-dependencies:
+  - shortest-path-forever
+  - ellesmereui
+  - tomtom
+  - syndicator
+  - auctionator
