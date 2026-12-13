@@ -354,7 +354,7 @@ assert(crafted == deadly.ranks[2].recipe, "crafts the highest rank: " .. tostrin
 C_TradeSkillUI.CraftRecipe = savedCraft
 for k in pairs(BAGS) do BAGS[k] = nil end
 for k, v in pairs(savedBags) do BAGS[k] = v end
-wipe(SD.db.learned)
+wipe(SD.char.learned)
 -- weapon alerts start off when EllesmereUI's buff reminders cover poisons
 assert(SD:WeaponAlert("alertMissingPoison") == true, "on without EllesmereUI reminders")
 local savedEUI = EllesmereUI
@@ -373,7 +373,7 @@ assert(SD:WeaponAlert("alertMissingPoison") == true, "on when EllesmereUI's pois
 EllesmereUI = savedEUI
 C_AddOns.IsAddOnLoaded = nil
 -- old saved settings: the plain "on" weapon alerts become automatic
-ShadyDealerDB.schema = nil; ShadyDealerDB.alertMissingPoison = true; ShadyDealerDB.alertExpiring = false
+SD.db.schema = nil; SD.db.alertMissingPoison = true; SD.db.alertExpiring = false
 SD:InitDB()
 assert(SD.db.alertMissingPoison == nil and SD.db.alertExpiring == false and SD.db.schema == 4, "settings upgrade")
 
@@ -448,7 +448,7 @@ AuctionHouseFrame, C_AuctionHouse = nil, nil
 for k in pairs(BAGS) do BAGS[k] = nil end
 for k, v in pairs(savedBags2) do BAGS[k] = v end
 -- settings upgrade to version 3
-ShadyDealerDB.schema = 2; ShadyDealerDB.hud.showWeapons = true
+SD.db.schema = 2; SD.db.hud.showWeapons = true
 SD:InitDB()
 assert(SD.db.hud.showWeapons == nil and SD.db.schema == 4, "MH/OH setting upgrade")
 -- Dec 12 round 3: type a number into a slider's box
@@ -618,8 +618,8 @@ do
     -- crafting asks the game for crafts, not powders
     local savedBags5 = {}
     for k, v in pairs(BAGS) do savedBags5[k] = v end
-    local savedLearned = SD.db.learned[rank.recipe]
-    SD.db.learned[rank.recipe] = true
+    local savedLearned = SD.char.learned[rank.recipe]
+    SD.char.learned[rank.recipe] = true
     SD.db.targets.blinding = 10
     BAGS[5530], BAGS[3818] = 4, 10            -- 6 short -> 2 crafts, 6 made, 0 extra
     CRAFTED = nil
@@ -636,16 +636,16 @@ do
     assert(steps[1].kind == "auction" and steps[1].items[3818] == 3, "guide buys 3 Fadeleaf for 7 powder")
     local l1 = SD:DescribeStep(steps[2])
     assert(l1 == "Make 9 Blinding Powder (3 crafts)", "craft step says what it makes: " .. tostring(l1))
-    SD.db.learned[rank.recipe] = savedLearned
+    SD.char.learned[rank.recipe] = savedLearned
     for k in pairs(BAGS) do BAGS[k] = nil end
     for k, v in pairs(savedBags5) do BAGS[k] = v end
 end
 -- Dec 13: compact bar; old default sizes move to the new defaults, custom ones stay
 do
-    ShadyDealerDB.schema = 3; ShadyDealerDB.hud.iconSize = 34; ShadyDealerDB.hud.spacing = 4
+    SD.db.schema = 3; SD.db.hud.iconSize = 34; SD.db.hud.spacing = 4
     SD:InitDB()
     assert(SD.db.hud.iconSize == 30 and SD.db.hud.spacing == 2 and SD.db.schema == 4, "old default size -> compact")
-    ShadyDealerDB.schema = 3; ShadyDealerDB.hud.iconSize = 40
+    SD.db.schema = 3; SD.db.hud.iconSize = 40
     SD:InitDB()
     assert(SD.db.hud.iconSize == 40, "a size you picked stays")
     SD.db.hud.iconSize = 30
@@ -796,7 +796,7 @@ do
     assert(#SD:RestockerOverlap() >= 1, "overlap found")
     RestockerSettings = nil
     -- prices: learned vendor price, Auctionator's Auction House price, cheaper source
-    SD.db.prices[reagent] = 100
+    SD.global.prices[reagent] = 100
     Auctionator = { API = { v1 = {
         GetAuctionPriceByItemID = function(_, id) return id == reagent and 60 or nil end,
         GetVendorPriceByItemID = function() return nil end } } }
@@ -822,7 +822,7 @@ do
     SD:CloseSteps()
     GetMoney = savedMoney
     Auctionator = nil
-    SD.db.prices[reagent] = nil
+    SD.global.prices[reagent] = nil
     C_AddOns.IsAddOnLoaded = nil
     -- dungeon check
     local before = #PRINTS
@@ -833,9 +833,9 @@ do
     assert(said, "dungeon check")
     -- new ranks: learned rank 1 only, level 60: the best trainable rank is offered and learned first
     local savedLearned = {}
-    for k, x in pairs(SD.db.learned) do savedLearned[k] = x end
-    for k in pairs(SD.db.learned) do SD.db.learned[k] = nil end
-    SD.db.learned[inst.ranks[1].recipe] = true
+    for k, x in pairs(SD.char.learned) do savedLearned[k] = x end
+    for k in pairs(SD.char.learned) do SD.char.learned[k] = nil end
+    SD.char.learned[inst.ranks[1].recipe] = true
     local savedLevel = UnitLevel
     UnitLevel = function() return 60 end
     local up = SD:TrainableRanks()
@@ -844,21 +844,96 @@ do
     assert(found and found.rank == inst.ranks[#inst.ranks], "best trainable rank")
     steps = SD:PlanSteps({ inst })
     assert(steps[1].kind == "learn" and steps[1].rank == found.rank and steps[1].place, "learn the new rank first, at a trainer")
-    SD.db.lastRankAlert = nil
+    SD.char.lastRankAlert = nil
     before = #PRINTS
     SD:CheckNewRanks()
     said = false
     for i = before + 1, #PRINTS do if PRINTS[i]:find("trainer can teach you") then said = true end end
     assert(said, "new rank alert")
     UnitLevel = savedLevel
-    for k in pairs(SD.db.learned) do SD.db.learned[k] = nil end
-    for k, x in pairs(savedLearned) do SD.db.learned[k] = x end
+    for k in pairs(SD.char.learned) do SD.char.learned[k] = nil end
+    for k, x in pairs(savedLearned) do SD.char.learned[k] = x end
     -- /sd status
     before = #PRINTS
     SlashCmdList.SHADYDEALER("status")
     assert(#PRINTS - before >= 8, "status lines")
     for k in pairs(BAGS) do BAGS[k] = nil end
     for k, x in pairs(savedBags8) do BAGS[k] = x end
+end
+-- Dec 13: profiles. Settings and positions are account wide; recipes stay per character.
+do
+    local savedChar, savedGlobal, savedName = ShadyDealerDB, ShadyDealerGlobalDB, UnitName
+    -- a character from 1.0.x: everything was saved per character
+    ShadyDealerGlobalDB = nil
+    ShadyDealerDB = { schema = 3, warnPct = 40, hud = { iconSize = 34, x = 11 }, learned = { [999] = true }, prices = { [5140] = 12 } }
+    SD:InitDB()
+    assert(SD.profileName == "Default", "first character fills Default")
+    assert(SD.db.warnPct == 40 and SD.db.hud.x == 11, "old settings moved into the profile")
+    assert(SD.db.hud.iconSize == 30 and SD.db.schema == 4, "old profile upgraded")
+    assert(SD.char.learned[999] and ShadyDealerDB.warnPct == nil, "recipes stay per character, settings leave")
+    assert(SD.global.prices[5140] == 12 and SD.db.prices == nil, "prices are account wide")
+    -- a second old character: it joins Default, its own settings kept as a profile
+    local main = ShadyDealerDB
+    UnitName = function() return "Altrogue" end
+    ShadyDealerDB = { schema = 4, warnPct = 10, learned = {} }
+    SD:InitDB()
+    assert(SD.profileName == "Default" and SD.db.warnPct == 40, "second character shares Default")
+    assert(SD.global.profiles.Altrogue.warnPct == 10, "its old settings kept as a profile")
+    assert(not SD.char.learned[999], "recipes are not shared")
+    -- the same place on screen on every character
+    SD.db.hud.point, SD.db.hud.x, SD.db.hud.y = "TOPLEFT", 321, 654
+    local alt = ShadyDealerDB
+    UnitName = function() return "Mainrogue" end
+    ShadyDealerDB = main
+    SD:InitDB()
+    assert(SD.db.hud.x == 321 and SD.db.hud.y == 654, "bar position shared")
+    -- a brand new character starts on Default
+    UnitName = function() return "Newrogue" end
+    ShadyDealerDB = nil
+    SD:InitDB()
+    assert(SD.profileName == "Default" and SD.db.warnPct == 40 and next(SD.char.learned) == nil, "new character on Default")
+    UnitName = function() return "Mainrogue" end
+    ShadyDealerDB = main
+    SD:InitDB()
+    -- a new profile starts as a copy; Default keeps its own values
+    SD:SetProfile("Raid")
+    assert(SD.profileName == "Raid" and SD.global.chars.Mainrogue == "Raid" and SD.db.warnPct == 40, "new profile copies the current one")
+    SD.db.warnPct = 5
+    assert(SD.global.profiles.Default.warnPct == 40, "Default unchanged")
+    SD.db.hud.x = 50
+    SD:Changed("position")
+    assert(ShadyDealerBar, "bar still there after switching")
+    SD:SetProfile("Default")
+    assert(SD.db.hud.x == 321 and SD.global.chars.Mainrogue == nil, "back on Default, its position")
+    SD:SetProfile("Raid")
+    assert(SD.db.warnPct == 5, "Raid remembered")
+    -- copy another profile in
+    SD:CopyProfile("Altrogue")
+    assert(SD.db.warnPct == 10 and SD.profileName == "Raid", "copied Altrogue into Raid")
+    -- the menu page
+    SD:OpenOptions("Profiles")
+    assert(ShadyDealerOptions:IsShown(), "Profiles page opens")
+    local pr = SD.Style.Prompt("New profile", "Name it", "Create", function(name) SD:SetProfile(name) end)
+    pr.box:SetText("  Pvp  ")
+    pr.accept()
+    assert(SD.profileName == "Pvp", "prompt makes a profile, trimmed")
+    -- delete: not the one in use; characters on it go back to Default
+    SD:DeleteProfile("Pvp")
+    assert(SD.global.profiles.Pvp, "can't delete the profile in use")
+    SD:SetProfile("Default")
+    SD.global.chars.Altrogue = "Raid"
+    SD:DeleteProfile("Raid")
+    assert(SD.global.profiles.Raid == nil and SD.global.chars.Altrogue == nil, "deleted, its characters back on Default")
+    local before = #PRINTS
+    SlashCmdList.SHADYDEALER("status")
+    local found = false
+    for i = before + 1, #PRINTS do if PRINTS[i]:find("Profile: Default") then found = true end end
+    assert(found, "status shows the profile")
+    SlashCmdList.SHADYDEALER("profile")
+    assert(ShadyDealerOptions:IsShown(), "/sd profile opens the page")
+    ShadyDealerDB, ShadyDealerGlobalDB, UnitName = savedChar, savedGlobal, savedName
+    SD:InitDB()
+    local _ = alt
 end
 return table.concat(PRINTS, "\n")
 '''

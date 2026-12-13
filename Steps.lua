@@ -528,6 +528,11 @@ function SD:StepsOpen() return frame ~= nil and frame:IsShown() and S.entries ~=
 function SD:CurrentSteps() return S.steps, S.done end
 
 SD:OnChange(function(why)
+    if why == "position" and frame then   -- another profile: the guide moves to its place
+        local p = SD.db.steps
+        frame:ClearAllPoints()
+        frame:SetPoint(p.point, UIParent, p.relPoint, p.x, p.y)
+    end
     if (why == "bags" or why == "targets" or why == "recipes" or why == "settings") and SD:StepsOpen() then
         SD:RefreshSteps()
     end

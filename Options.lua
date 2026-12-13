@@ -14,6 +14,9 @@ local MODULES = {
     { key = "Settings", title = "Alerts and Bar",
       description = "Warnings when supplies run low or poisons wear off, and the tracker bar.",
       pages = { "Alerts", "Tracker Bar" } },
+    { key = "Profiles", title = "Profiles",
+      description = "Share settings and screen positions between your characters.",
+      pages = { "Profiles" } },
 }
 
 local function Blank() return {} end
@@ -349,7 +352,82 @@ Build["Settings:Tracker Bar"] = function(W, parent, y)
         SD:Changed("position")
     end); y = y - h
     _, h = W:WideButton(parent, "Reset all ShadyDealer settings", y, function()
-        Style.Confirm("ShadyDealer", "Put every ShadyDealer setting back to its default?", "Reset", function() SD:ResetSettings() end)
+        Style.Confirm("ShadyDealer", ("Put every setting of the %s profile back to its default?"):format(SD.profileName), "Reset", function() SD:ResetSettings() end)
+    end); y = y - h
+    return y
+end
+
+Build["Profiles:Profiles"] = function(W, parent, y)
+    local current = SD.profileName
+    local names = SD:ProfileNames()
+    local function values(skip)
+        local v, order = {}, {}
+        for _, n in ipairs(names) do
+            if n ~= skip then v[n] = n; order[#order + 1] = n end
+        end
+        return v, order
+    end
+    local _, h = W:SectionHeader(parent, "This Character", y); y = y - h
+    _, h = W:Note(parent, ("%s uses the |cffffffff%s|r profile. Every character on the same profile has the same settings, and the tracker bar, arrow, guide and this window sit in the same places on screen. New characters start on Default."):format(SD:CharKey(), current), y); y = y - h
+    local all, order = values()
+    _, h = W:DualRow(parent, y, {
+        type = "dropdown", text = "Profile", values = all, order = order,
+        tooltip = "Switch this character to another profile. Your settings and positions change to that profile's at once.",
+        getValue = function() return current end,
+        setValue = function(v) if v ~= current then SD:SetProfile(v) end end,
+    }, {
+        type = "labeledButton", text = "Characters using it", buttonText = "New profile", width = 110,
+        onClick = function()
+            Style.Prompt("New profile", "Name the new profile. It starts as a copy of " .. current .. ", and this character switches to it.", "Create", function(name)
+                if SD.global.profiles[name] then SD:Print("There's already a profile called " .. name .. ".") return end
+                SD:SetProfile(name)
+                SD:Print("Now using the profile " .. name .. ".")
+            end)
+        end,
+    }); y = y - h
+    _, h = W:DualRow(parent, y, {
+        type = "label", text = ("Characters on %s: %d"):format(current, SD:ProfileUsers(current)),
+    }, {
+        type = "labeledButton", text = "Just this character", buttonText = "Own profile", width = 110,
+        tooltip = "Give this character a profile of its own, named after it, starting as a copy of the one in use now.",
+        disabled = function() return current == SD:CharKey() end,
+        onClick = function()
+            local name = SD:CharKey()
+            if current == name then return end
+            SD:SetProfile(name)
+            SD:Print("This character now has its own profile, " .. name .. ".")
+        end,
+    }); y = y - h
+
+    _, h = W:SectionHeader(parent, "Copy and Delete", y); y = y - h
+    local others, otherOrder = values(current)
+    if #otherOrder == 0 then
+        _, h = W:Note(parent, "There is only one profile so far. Make another with New profile, or log in on a character that had its own settings before profiles.", y); y = y - h
+    else
+        _, h = W:DualRow(parent, y, {
+            type = "dropdown", text = "Copy settings from", values = others, order = otherOrder,
+            tooltip = "Replace every setting of " .. current .. " with another profile's.",
+            getValue = function() return nil end,
+            setValue = function(v)
+                Style.Confirm("ShadyDealer", ("Replace every setting of %s with %s's? This can't be undone."):format(current, v), "Copy", function()
+                    SD:CopyProfile(v)
+                    SD:Print(("Copied %s's settings into %s."):format(v, current))
+                end)
+            end,
+        }, {
+            type = "dropdown", text = "Delete a profile", values = others, order = otherOrder,
+            tooltip = "Characters that used it go back to Default. The profile you use now can't be deleted.",
+            getValue = function() return nil end,
+            setValue = function(v)
+                local msg = v == SD.DEFAULT_PROFILE
+                    and "Reset the Default profile to the starting settings? Characters on it keep using it."
+                    or ("Delete the profile %s? Characters that used it go back to Default."):format(v)
+                Style.Confirm("ShadyDealer", msg, "Delete", function() SD:DeleteProfile(v) end)
+            end,
+        }); y = y - h
+    end
+    _, h = W:WideButton(parent, "Reset the " .. current .. " profile", y, function()
+        Style.Confirm("ShadyDealer", ("Put every setting of %s back to its default? Every character on it changes."):format(current), "Reset", function() SD:ResetSettings() end)
     end); y = y - h
     return y
 end
@@ -537,6 +615,11 @@ local function Redraw()
 end
 
 local function RefreshWindow(why)
+    if why == "position" and win then   -- another profile: the window moves to its place
+        local pos = SD.db.window
+        win:ClearAllPoints()
+        if pos then win:SetPoint(pos.point, UIParent, pos.relPoint, pos.x, pos.y) else win:SetPoint("CENTER") end
+    end
     if why == "position" or not (win and win:IsShown()) then return end
     -- every 10 s only the vendor page changes (you moved)
     if why == "tick" and win.module.key ~= "Vendors" then return end

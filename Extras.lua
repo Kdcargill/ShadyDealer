@@ -100,7 +100,7 @@ local AUCTIONATOR_ID = "ShadyDealer"
 
 -- Copper for one item at a vendor: learned at vendors, else Auctionator's vendor cache.
 function SD:VendorPrice(itemID)
-    local learned = self.db.prices and self.db.prices[itemID]
+    local learned = self.global.prices[itemID]
     if learned then return learned end
     if Loaded("Auctionator") and Auctionator and Auctionator.API and Auctionator.API.v1 then
         local ok, p = pcall(Auctionator.API.v1.GetVendorPriceByItemID, AUCTIONATOR_ID, itemID)
@@ -120,12 +120,11 @@ end
 -- Remember what this vendor charges for everything ShadyDealer buys.
 function SD:LearnPrices()
     if not (GetMerchantNumItems and GetMerchantItemID) then return end
-    self.db.prices = self.db.prices or {}
     for i = 1, GetMerchantNumItems() do
         local id = GetMerchantItemID(i)
         if id and (self.REAGENT_SET[id] or self.ITEM_VENDORS[id]) then
             local price, batch = self:MerchantItem(i)
-            if price and price > 0 then self.db.prices[id] = math.floor(price / math.max(1, batch or 1) + 0.5) end
+            if price and price > 0 then self.global.prices[id] = math.floor(price / math.max(1, batch or 1) + 0.5) end
         end
     end
 end
@@ -186,8 +185,8 @@ function SD:CheckNewRanks()
     local names = {}
     for i, t in ipairs(list) do names[i] = RankName(t) end
     local text = table.concat(names, ", ")
-    if self.db.lastRankAlert == text then return end   -- said this already
-    self.db.lastRankAlert = text
+    if self.char.lastRankAlert == text then return end   -- said this already
+    self.char.lastRankAlert = text
     self:Alert(("Your rogue trainer can teach you %s. /sd steps shows the way."):format(text))
 end
 
@@ -235,8 +234,8 @@ ev:SetScript("OnEvent", function(_, event)
         C_Timer.After(8, function()
             SD:CheckNewRanks()
             local overlap = SD:RestockerOverlap()
-            if #overlap > 0 and SD.db.lastRestockerNote ~= table.concat(overlap, ",") then
-                SD.db.lastRestockerNote = table.concat(overlap, ",")
+            if #overlap > 0 and SD.char.lastRestockerNote ~= table.concat(overlap, ",") then
+                SD.char.lastRestockerNote = table.concat(overlap, ",")
                 SD:Print("Restocker also restocks " .. table.concat(overlap, ", ")
                     .. ". ShadyDealer buys only what Restocker won't.")
             end
@@ -253,6 +252,7 @@ function SD:StatusLines()
     local L = {}
     L[#L + 1] = ("ShadyDealer v%s on a %s, level %d."):format(self.version, self.isRogue and "rogue" or "non-rogue",
         UnitLevel("player") or 0)
+    L[#L + 1] = ("Profile: %s (%d of your characters use it)."):format(self.profileName, self:ProfileUsers(self.profileName))
     -- recipes
     local known = {}
     for _, entry in ipairs(self:AllEntries()) do

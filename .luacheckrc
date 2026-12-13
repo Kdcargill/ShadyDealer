@@ -13,7 +13,7 @@ ignore = {
     "432/self", -- a handler's own self inside another handler
 }
 globals = {
-    "ShadyDealerDB",
+    "ShadyDealerDB", "ShadyDealerGlobalDB",
     "SLASH_SHADYDEALER1", "SLASH_SHADYDEALER2", "SLASH_SHADYDEALER3",
     "SlashCmdList",
     "ShadyDealer_OnAddonCompartmentClick",

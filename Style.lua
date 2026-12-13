@@ -181,6 +181,65 @@ function Style.Confirm(title, message, confirmText, onConfirm)
     popup:Show()
 end
 
+-- Ask for a name (a new profile): Enter or the button accepts, Escape cancels.
+local prompt
+function Style.Prompt(title, message, confirmText, onConfirm, default)
+    if not prompt then
+        prompt = CreateFrame("Frame", "ShadyDealerPrompt", UIParent)
+        prompt:SetSize(420, 200)
+        prompt:SetPoint("CENTER", 0, 120)
+        prompt:SetFrameStrata("FULLSCREEN_DIALOG")
+        prompt:EnableMouse(true)
+        Style.Panel(prompt, 0.98)
+        Style.EscapeClose(prompt)
+        prompt.title = Style.Text(prompt, 16)
+        prompt.title:SetPoint("TOP", 0, -20)
+        prompt.msg = Style.Text(prompt, 13)
+        prompt.msg:SetPoint("TOPLEFT", 24, -50); prompt.msg:SetPoint("TOPRIGHT", -24, -50)
+        prompt.msg:SetTextColor(1, 1, 1, 0.8)
+        local bg = CreateFrame("Frame", nil, prompt)
+        bg:SetSize(300, 26)
+        bg:SetPoint("BOTTOM", 0, 66)
+        local t = bg:CreateTexture(nil, "BACKGROUND")
+        t:SetAllPoints(); t:SetColorTexture(0.030, 0.023, 0.018, 0.6)
+        Style.Border(bg, 1, 1, 1, 0.2)
+        local box = CreateFrame("EditBox", nil, bg)
+        box:SetAllPoints()
+        box:SetAutoFocus(false)
+        box:SetMaxLetters(32)
+        box:SetTextInsets(8, 8, 0, 0)
+        Style.Font(box, 13)
+        box:SetTextColor(1, 1, 1, 0.95)
+        prompt.box = box
+        local function accept()
+            local text = (box:GetText() or ""):match("^%s*(.-)%s*$")
+            if text == "" then return end
+            prompt:Hide()
+            if prompt.onConfirm then prompt.onConfirm(text) end
+        end
+        box:SetScript("OnEnterPressed", accept)
+        box:SetScript("OnEscapePressed", function() prompt:Hide() end)
+        prompt.yes = CreateFrame("Button", nil, prompt)
+        prompt.yes:SetSize(150, 32); prompt.yes:SetPoint("BOTTOMRIGHT", prompt, "BOTTOM", -6, 20)
+        Style.Button(prompt.yes, "", 13, accept)
+        prompt.no = CreateFrame("Button", nil, prompt)
+        prompt.no:SetSize(150, 32); prompt.no:SetPoint("BOTTOMLEFT", prompt, "BOTTOM", 6, 20)
+        Style.Button(prompt.no, CANCEL or "Cancel", 13, function() prompt:Hide() end)
+        prompt.accept = accept
+    end
+    local r, g, b = Style.Accent()
+    prompt.title:SetText(title)
+    prompt.title:SetTextColor(r, g, b)
+    prompt.msg:SetText(message)
+    prompt.yes.sdLabel:SetText(confirmText)
+    prompt.onConfirm = onConfirm
+    prompt.box:SetText(default or "")
+    prompt:Show()
+    prompt.box:SetFocus()
+    if prompt.box.HighlightText then prompt.box:HighlightText() end
+    return prompt
+end
+
 -------------------------------------------------------------------------------
 -- Widgets: SectionHeader, DualRow, WideButton. Same layout as EllesmereUI's
 -- option rows, made compact: 18 px side padding, 32 px striped rows split into two halves.
@@ -207,6 +266,23 @@ function W:SectionHeader(parent, text, yOffset)
     line:SetPoint("RIGHT", f, "RIGHT")
     rowCount[parent] = 0
     return f, 28
+end
+
+-- A short paragraph that wraps across the page.
+function W:Note(parent, text, yOffset)
+    local f = CreateFrame("Frame", nil, parent)
+    local width = parent:GetWidth() - PAD * 2
+    f:SetPoint("TOPLEFT", parent, "TOPLEFT", PAD, yOffset - 4)
+    local fs = Style.Text(f, 12)
+    fs:SetPoint("TOPLEFT", 10, 0)
+    fs:SetWidth(width - 20)
+    fs:SetJustifyH("LEFT")
+    if fs.SetWordWrap then fs:SetWordWrap(true) end
+    fs:SetText(text)
+    fs:SetTextColor(1, 1, 1, 0.75)
+    local h = math.max(16, math.ceil((fs.GetStringHeight and fs:GetStringHeight()) or 16))
+    f:SetSize(width, h)
+    return f, h + 12
 end
 
 local function HalfLabel(half, cfg, rightRoom)

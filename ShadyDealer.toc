@@ -9,6 +9,7 @@
 ## X-License: GPL-3.0-or-later
 ## Category: Rogue
 ## OptionalDeps: EllesmereUI, TomTom, ShortestPathForever, Syndicator, Auctionator, Restocker
+## SavedVariables: ShadyDealerGlobalDB
 ## SavedVariablesPerCharacter: ShadyDealerDB
 ## AddonCompartmentFunc: ShadyDealer_OnAddonCompartmentClick
 ## IconTexture: Interface\AddOns\ShadyDealer\media\icon

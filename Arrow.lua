@@ -85,6 +85,11 @@ local function ApplyPosition()
     frame:SetScale(a.scale or 1)
 end
 
+-- Another profile: the arrow moves to where that profile keeps it.
+SD:OnChange(function(why)
+    if why == "position" and frame then ApplyPosition() end
+end)
+
 -- v: a vendor from SD:FindVendors (name, title, map, x, y).
 function SD:ShowArrow(v)
     if not self.db.arrow.shown then return end

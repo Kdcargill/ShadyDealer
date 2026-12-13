@@ -29,7 +29,7 @@ python -I tools/smoke.py .
 | `ShadyDealer_Camelot.toc` | Load file for WoW Forever (`## Interface: 16001`, game type `camelot`) |
 | `Data.lua` | Items, poison ranks, reagents, and recipe IDs |
 | `VendorData.lua` | Vendor, auctioneer, rogue trainer and banker names, factions and map spots. Generated from the QuestieDB Forever database by `tools/` |
-| `Core.lua` | Settings, counts, shopping list, alerts, vendor auto-buy, crafting, and slash commands |
+| `Core.lua` | Settings and profiles (account-wide `ShadyDealerGlobalDB`; per-character `ShadyDealerDB` keeps learned recipes), counts, shopping list, alerts, vendor auto-buy, crafting, and slash commands |
 | `Vendors.lua` | Nearest-vendor search and waypoints |
 | `Arrow.lua` | The arrow window that points to the vendor |
 | `media/arrow.tga` | The arrow image (drawn by `tools/make_arrow.py`) |

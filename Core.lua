@@ -27,15 +27,13 @@ local DEFAULTS = {
     preferCheaper = true,      -- buy at the Auction House when Auctionator says it's cheaper
     alertDungeon = true,       -- check supplies when entering a dungeon or joining a group
     alertNewRanks = true,      -- say when your trainer has a better poison rank
-    prices = {},               -- vendor prices seen, copper per item    -- follow Shortest Path Forever's fastest route when it's installed
     mainHandPoison = "instant",
     offHandPoison = "crippling",
     minimap = { hide = false, angle = 225 },  -- the minimap button
-    learned = {},
     steps = {                  -- the step-by-step guide window
         enabled = true,        -- open it when you click to craft and are short on reagents
         point = "CENTER", relPoint = "CENTER", x = 0, y = 120,
-    },              -- [recipeID] = true: poison recipes seen as learned in the Poisons window
+    },
     arrow = {                  -- the arrow that points to a vendor
         shown = true, scale = 1,
         point = "TOP", relPoint = "TOP", x = 0, y = -140,
@@ -60,45 +58,171 @@ local function CopyDefaults(src, dst)
     end
 end
 
-function SD:ResetSettings()
-    local learned = ShadyDealerDB.learned
-    wipe(ShadyDealerDB)
-    ShadyDealerDB.schema = 4
-    ShadyDealerDB.learned = learned
-    self:InitDB()
-    self:Changed("settings")
+local function DeepCopy(t)
+    if type(t) ~= "table" then return t end
+    local c = {}
+    for k, v in pairs(t) do c[k] = DeepCopy(v) end
+    return c
 end
 
-function SD:InitDB()
-    ShadyDealerDB = ShadyDealerDB or {}
-    -- Settings version 2: the weapon alerts were plain "on" defaults before; let them
+-------------------------------------------------------------------------------
+-- Saved settings and profiles
+--
+-- ShadyDealerGlobalDB (account wide):
+--   profiles[name] = every setting, and where the bar, arrow, guide and menu sit
+--   chars["Name - Realm"] = the profile that character uses (none: "Default")
+--   prices[itemID] = vendor prices seen, copper per item
+-- ShadyDealerDB (per character): only what is true of this rogue alone, such as
+-- the poison recipes it has learned and the alerts it has already been shown.
+--
+-- SD.db is the profile in use, SD.char this character's own table.
+-------------------------------------------------------------------------------
+SD.DEFAULT_PROFILE = "Default"
+local SCHEMA = 4
+local CHAR_KEYS = { learned = true, lastRankAlert = true, lastRestockerNote = true, profilesMoved = true }
+
+-- Older settings, saved by earlier versions, brought up to date.
+local function Upgrade(p)
+    -- Version 2: the weapon alerts were plain "on" defaults before; let them
     -- follow EllesmereUI's reminder unless they were switched off on purpose.
-    if (ShadyDealerDB.schema or 1) < 2 then
-        if ShadyDealerDB.alertMissingPoison == true then ShadyDealerDB.alertMissingPoison = nil end
-        if ShadyDealerDB.alertExpiring == true then ShadyDealerDB.alertExpiring = nil end
-        ShadyDealerDB.schema = 2
+    if (p.schema or 1) < 2 then
+        if p.alertMissingPoison == true then p.alertMissingPoison = nil end
+        if p.alertExpiring == true then p.alertExpiring = nil end
+        p.schema = 2
     end
     -- Version 3: the bar's main/off hand icons follow EllesmereUI's reminder too.
-    if ShadyDealerDB.schema < 3 then
-        if type(ShadyDealerDB.hud) == "table" and ShadyDealerDB.hud.showWeapons == true then
-            ShadyDealerDB.hud.showWeapons = nil
-        end
-        ShadyDealerDB.schema = 3
+    if p.schema < 3 then
+        if type(p.hud) == "table" and p.hud.showWeapons == true then p.hud.showWeapons = nil end
+        p.schema = 3
     end
     -- Version 4: a more compact bar (30 px icons, 2 px gaps) unless the size was changed on purpose.
-    if ShadyDealerDB.schema < 4 then
-        local hud = ShadyDealerDB.hud
+    if p.schema < 4 then
+        local hud = p.hud
         if type(hud) == "table" then
             if hud.iconSize == 34 then hud.iconSize = nil end
             if hud.spacing == 4 then hud.spacing = nil end
         end
-        ShadyDealerDB.schema = 4
+        p.schema = 4
     end
-    CopyDefaults(DEFAULTS, ShadyDealerDB)
-    for key, entry in pairs(self.BY_KEY) do
-        if ShadyDealerDB.targets[key] == nil then ShadyDealerDB.targets[key] = entry.default or 0 end
+end
+
+function SD:CharKey()
+    local name = UnitName and UnitName("player") or "?"
+    local realm = GetRealmName and GetRealmName() or ""
+    return realm ~= "" and (name .. " - " .. realm) or name
+end
+
+function SD:InitDB()
+    ShadyDealerDB = ShadyDealerDB or {}
+    ShadyDealerGlobalDB = ShadyDealerGlobalDB or {}
+    local g, char = ShadyDealerGlobalDB, ShadyDealerDB
+    g.profiles = g.profiles or {}
+    g.chars = g.chars or {}
+    g.prices = g.prices or {}
+    local key = self:CharKey()
+
+    -- Before profiles (1.0.x) every setting was saved per character. Move them out once:
+    -- the first character to load becomes the shared "Default" profile; any other
+    -- character's old settings are kept as a profile of its own name, to pick if wanted.
+    if not char.profilesMoved then
+        local old = {}
+        for k, v in pairs(char) do
+            if not CHAR_KEYS[k] then old[k] = v; char[k] = nil end
+        end
+        if type(old.prices) == "table" then
+            for id, price in pairs(old.prices) do g.prices[id] = g.prices[id] or price end
+        end
+        old.prices = nil
+        if next(old) then
+            local name = g.profiles[self.DEFAULT_PROFILE] and key or self.DEFAULT_PROFILE
+            if g.profiles[name] == nil then g.profiles[name] = old end
+        end
+        char.profilesMoved = true
     end
-    self.db = ShadyDealerDB
+    char.learned = char.learned or {}
+
+    local name = g.chars[key]
+    if not (name and g.profiles[name]) then name = self.DEFAULT_PROFILE; g.chars[key] = nil end
+    g.profiles[name] = g.profiles[name] or { schema = SCHEMA }
+    local p = g.profiles[name]
+    Upgrade(p)
+    CopyDefaults(DEFAULTS, p)
+    for k, entry in pairs(self.BY_KEY) do
+        if p.targets[k] == nil then p.targets[k] = entry.default or 0 end
+    end
+    self.db, self.char, self.global, self.profileName = p, char, g, name
+end
+
+-- Everything that reads a setting or a position, after the profile changed under it.
+function SD:ProfileChanged()
+    self:Changed("position")
+    self:Changed("settings")
+    self:Changed("profile")
+end
+
+function SD:ResetSettings()
+    wipe(self.db)
+    self.db.schema = SCHEMA
+    self:InitDB()
+    self:ProfileChanged()
+end
+
+function SD:ProfileNames()
+    local names = {}
+    for name in pairs(self.global.profiles) do names[#names + 1] = name end
+    table.sort(names, function(a, b)
+        if a == self.DEFAULT_PROFILE then return true elseif b == self.DEFAULT_PROFILE then return false end
+        return a:lower() < b:lower()
+    end)
+    return names
+end
+
+-- How many of your characters use a profile (this one included).
+function SD:ProfileUsers(name)
+    local n = 0
+    local key = self:CharKey()
+    local seen = false
+    for char, used in pairs(self.global.chars) do
+        if used == name then n = n + 1; if char == key then seen = true end end
+    end
+    if name == self.profileName and not seen then n = n + 1 end
+    return n
+end
+
+-- Use a profile on this character. A name that doesn't exist yet makes a new
+-- profile, starting as a copy of the one in use now (or of copyFrom).
+function SD:SetProfile(name, copyFrom)
+    local g = self.global
+    if not g.profiles[name] then
+        local src = g.profiles[copyFrom or self.profileName] or {}
+        g.profiles[name] = DeepCopy(src)
+    end
+    g.chars[self:CharKey()] = (name ~= self.DEFAULT_PROFILE) and name or nil
+    self:InitDB()
+    self:ProfileChanged()
+end
+
+-- Copy every setting of another profile into the one in use.
+function SD:CopyProfile(from)
+    local src = self.global.profiles[from]
+    if not src or from == self.profileName then return end
+    wipe(self.db)
+    for k, v in pairs(DeepCopy(src)) do self.db[k] = v end
+    self:InitDB()
+    self:ProfileChanged()
+end
+
+-- Delete a profile you aren't using. Characters that used it go back to Default.
+function SD:DeleteProfile(name)
+    local g = self.global
+    if name == self.profileName or not g.profiles[name] then return end
+    if name == self.DEFAULT_PROFILE then
+        g.profiles[name] = { schema = SCHEMA }   -- Default always exists: it's reset instead
+    else
+        g.profiles[name] = nil
+        for char, used in pairs(g.chars) do if used == name then g.chars[char] = nil end end
+    end
+    self:Changed("profile")
 end
 
 -------------------------------------------------------------------------------
@@ -152,7 +276,7 @@ local function KnowsRecipe(rank)
 end
 
 function SD:KnowsRecipe(rank)
-    if SD.db and SD.db.learned[rank.recipe] then return true end
+    if SD.char and SD.char.learned[rank.recipe] then return true end
     if IsPlayerSpell and IsPlayerSpell(rank.recipe) then return true end
     if C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo then
         local ok, info = pcall(C_TradeSkillUI.GetRecipeInfo, rank.recipe)
@@ -170,8 +294,8 @@ function SD:ScanRecipes()
     for _, entry in ipairs(self:AllEntries()) do
         for _, rank in ipairs(entry.ranks or {}) do
             local ok, info = pcall(TS.GetRecipeInfo, rank.recipe)
-            if ok and info and info.learned and not self.db.learned[rank.recipe] then
-                self.db.learned[rank.recipe] = true
+            if ok and info and info.learned and not self.char.learned[rank.recipe] then
+                self.char.learned[rank.recipe] = true
                 found = true
             end
         end
@@ -637,13 +761,15 @@ SlashCmdList.SHADYDEALER = function(msg)
         if SD:StepsOpen() then SD:CloseSteps() else SD:OpenSteps(SD:AllEntries(), "Restock everything") end
     elseif cmd == "status" then
         SD:PrintStatus()
+    elseif cmd == "profile" or cmd == "profiles" then
+        SD:OpenOptions("Profiles")
     elseif cmd == "arrow" then
         if SD:ArrowTarget() then SD:HideArrow() else SD:GoToBestVendor() end
     elseif cmd == "bar" then
         SD.db.hud.shown = not SD.db.hud.shown
         SD:Changed("settings")
     elseif cmd == "help" then
-        SD:Print("/shady or /sd opens the menu. Add vendor (point the arrow at the nearest vendor for what you need), arrow (hide or show the arrow), list (what you need), steps (step-by-step guide to restock everything), buy (restock at an open vendor), status (what ShadyDealer sees: recipes, other addons, flight points) or bar (show or hide the tracker bar).")
+        SD:Print("/shady or /sd opens the menu. Add vendor (point the arrow at the nearest vendor for what you need), arrow (hide or show the arrow), list (what you need), steps (step-by-step guide to restock everything), buy (restock at an open vendor), status (what ShadyDealer sees: recipes, other addons, flight points) bar (show or hide the tracker bar) or profile (the Profiles page: share settings between characters).")
     else
         SD:OpenOptions()
     end
