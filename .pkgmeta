@@ -6,6 +6,7 @@ manual-changelog:
 
 ignore:
   - tools
+  - screenshots
   - .github
   - .luacheckrc
   - .editorconfig

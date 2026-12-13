@@ -5,6 +5,12 @@
 
 A rogue supplies addon for **World of Warcraft: Forever**. It has its own menu window, drawn to look like EllesmereUI's options panel: a sidebar, a header with tabs, striped rows, switches, sliders and dropdowns, kept compact (760 x 480, slim rows). Every slider's number box can be typed in too: click it, type a number, and press Enter (Escape puts the old one back). Stock targets go up to 1000 that way, past the slider's 100. It is not part of EllesmereUI. If EllesmereUI is installed, ShadyDealer only borrows its accent color and font so the two match. Without it, ShadyDealer uses EllesmereUI's default bronze for WoW Forever.
 
+<p align="center">
+  <img src="screenshots/steps-guide.png" alt="The step-by-step restock guide: an arrow, the distance, the next vendor and what to buy there" width="419">
+  &nbsp;
+  <img src="screenshots/tracker-bar.png" alt="The tracker bar: the Restock strip, the vendor button and poison counts with main and off hand timers" width="128">
+</p>
+
 ## What it does
 - **Tracks stock.** It counts Flash Powder (Vanish), Blinding Powder (Blind), Thistle Tea and every poison against a "keep this many" target you set. For poisons it counts only your best known rank, unless you turn that off.
 - **Warns you.** It tells you when supplies run low, when a weapon has no poison, and when a poison is about to wear off. The warning shows on screen, with a sound and a line in chat. If EllesmereUI's AuraBuff Reminders already reminds you about weapon poisons (its Weapon Imbues switch), ShadyDealer's two weapon warnings start off so you don't get both; switch them on under Alerts and Bar > Alerts if you want them anyway.
@@ -26,6 +32,16 @@ A rogue supplies addon for **World of Warcraft: Forever**. It has its own menu w
 
 ## Commands
 `/shady` or `/sd` opens or closes the menu window. It's also in the game's Options > AddOns list. Either one works with the other commands: `/shady vendor`, `/shady arrow` (hide the arrow, or show the way again), `/shady list`, `/shady steps` (step-by-step guide for everything), `/shady status` (what ShadyDealer sees), `/shady buy` and `/shady bar`.
+
+## Screenshots
+| | |
+|---|---|
+| ![Supplies: how many powders to keep](screenshots/supplies-stock.png) | ![Supplies: poisons to keep, with Craft buttons](screenshots/supplies-poisons.png) |
+| **Supplies.** Set how many of each powder and poison to keep; craft or find a seller from the same row. | **Poisons.** Your best rank of each poison, what's missing, and which poison goes on each weapon. |
+| ![Vendors: shopping list and nearest vendors](screenshots/vendors.png) | ![Alerts: dungeon check, low supplies, poison timers](screenshots/alerts.png) |
+| **Vendors.** The shopping list and the nearest vendors that sell it, each with a waypoint. | **Alerts.** Warnings before a dungeon, when supplies run low, and when poisons wear off. |
+| ![Tracker bar settings](screenshots/tracker-bar-settings.png) | |
+| **Tracker bar.** Size, layout and which buttons show. | |
 
 ## Install
 1. Download the latest `ShadyDealer-v….zip` from [Releases](https://github.com/Kdcargill/ShadyDealer/releases).
