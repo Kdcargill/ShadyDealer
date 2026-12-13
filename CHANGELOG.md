@@ -2,7 +2,7 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-13 (beta)
 
 ### Added
 - Profiles. Settings and the places of the tracker bar, arrow, guide and menu are saved for the whole account, and every character starts on a shared Default profile. A new Profiles page (also `/sd profile`) switches profiles, makes a new one, gives a character its own, copies another profile's settings, or deletes one. `/sd status` names the profile in use.
