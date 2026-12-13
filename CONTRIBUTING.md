@@ -64,5 +64,8 @@ python -I tools/make_vendor_lua.py vendors.json VendorData.lua
 
 `tools/smoke.py` loads the whole addon under Lua 5.1 against a mocked game API. It needs the `lupa` package.
 
+## Logo
+`media/logo/` holds the project logo (400x400 for CurseForge, 1024x1024 for anything bigger), drawn from shapes by `tools/make_logo.py`: `python tools/make_logo.py media/logo/logo-400.png 400`. It isn't part of the addon zip.
+
 ## Releases
 Releases are made by pushing a tag like `v1.1.0`. The release workflow packages the addon with the BigWigs packager (leaving out `tools/` and the other development files listed in `.pkgmeta`), writes the version into the `.toc` files, and attaches the zip to a GitHub release. Add the changes to `CHANGELOG.md` first.
