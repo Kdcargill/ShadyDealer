@@ -68,4 +68,11 @@ python -I tools/make_vendor_lua.py vendors.json VendorData.lua
 `media/logo/` holds the project logo (400x400 for CurseForge, 1024x1024 for anything bigger), drawn from shapes by `tools/make_logo.py`: `python tools/make_logo.py media/logo/logo-400.png 400`. It isn't part of the addon zip.
 
 ## Releases
-Releases are made by pushing a tag like `v1.1.0`. The release workflow packages the addon with the BigWigs packager (leaving out `tools/` and the other development files listed in `.pkgmeta`), writes the version into the `.toc` files, and attaches the zip to a GitHub release. Add the changes to `CHANGELOG.md` first.
+Releases are made by pushing a tag like `v1.1.0`. The release workflow packages the addon with the BigWigs packager (leaving out `tools/` and the other development files listed in `.pkgmeta`), writes the version into the `.toc` files, and attaches the zip to a GitHub release. Add the changes to `CHANGELOG.md` first. With the `CF_API_TOKEN` secret set, the same zip is uploaded to CurseForge (project 1873169), where moderators review each file.
+
+CurseForge's rules for updates (Moderation Policies, Fair Play), which the release workflow checks where it can:
+- Every file needs a changelog describing the changes since the last version: the release stops if `CHANGELOG.md` has no filled-in section for the tag's version.
+- No re-uploads without changes, no tiny or non-functional updates, and no spacing updates out to look active: the release stops if no `.lua`, `.toc` or `media` file changed since the last tag. Bundle small fixes into one release.
+- To test with others first, tag a beta (`v1.1.0-beta.1`); the packager marks it Beta on CurseForge.
+- If moderators reject a file, fix what they ask and reply; don't delete it and upload again. To take a file down, archive it rather than delete it.
+There is no fixed limit on how often you can release.
