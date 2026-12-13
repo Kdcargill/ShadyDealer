@@ -860,6 +860,19 @@ do
     for k in pairs(BAGS) do BAGS[k] = nil end
     for k, x in pairs(savedBags8) do BAGS[k] = x end
 end
+-- Dec 13: the guide's bottom line fits inside the window, even on two lines
+do
+    SD:OpenSteps(SD:AllEntries(), "Restock everything")
+    local f = ShadyDealerSteps
+    local hint = f.hint
+    local savedH = hint.GetStringHeight
+    hint.GetStringHeight = function() return 26 end
+    SD:RenderSteps()
+    local hy = hint._pt[3]   -- SetPoint("TOPLEFT", 10, y - 4)
+    assert(f._h >= -hy + 26, "two-line hint inside the window: " .. tostring(f._h) .. " vs " .. tostring(-hy + 26))
+    hint.GetStringHeight = savedH
+    SD:CloseSteps()
+end
 -- Dec 13: profiles. Settings and positions are account wide; recipes stay per character.
 do
     local savedChar, savedGlobal, savedName = ShadyDealerDB, ShadyDealerGlobalDB, UnitName

@@ -447,7 +447,9 @@ function SD:RenderSteps()
     else
         frame.hint:SetText("Ticks off as your bags fill. Click a step to look ahead.")
     end
-    frame:SetHeight(-y + 20)
+    -- the hint wraps to a second line when it lists the cost: make room for all of it
+    local hintH = math.max(12, math.ceil(frame.hint:GetStringHeight() or 12))
+    frame:SetHeight(-y + 4 + hintH + 10)
     self:UpdateStepArrow()
 end
 

@@ -2,6 +2,11 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- The step-by-step guide's bottom line (the trip's cost) could spill below the window when it wrapped onto a second line.
+
 ## [1.1.0] - 2026-12-13 (beta)
 
 ### Added
