@@ -1,0 +1,26 @@
+## Interface: 16001
+## AllowLoadGameType: camelot
+## Title: ShadyDealer
+## Notes: Rogue supplies for WoW Forever: Flash Powder, Blinding Powder and poisons. Tracks stock, warns when low, buys at vendors, points you to the nearest vendor. Its own menu window in the EllesmereUI style (/shady or /sd).
+## Author: Kdcargill
+## Version: @project-version@
+## Category: Rogue
+## OptionalDeps: EllesmereUI, TomTom, ShortestPathForever, Syndicator, Auctionator, Restocker
+## SavedVariablesPerCharacter: ShadyDealerDB
+## AddonCompartmentFunc: ShadyDealer_OnAddonCompartmentClick
+## IconTexture: Interface\AddOns\ShadyDealer\media\icon
+
+Data.lua
+VendorData.lua
+TaxiData.lua
+Style.lua
+Core.lua
+Vendors.lua
+Arrow.lua
+Route.lua
+Options.lua
+HUD.lua
+Auction.lua
+Extras.lua
+Steps.lua
+Minimap.lua

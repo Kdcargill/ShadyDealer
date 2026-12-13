@@ -1,0 +1,62 @@
+# ShadyDealer
+
+[![CI](https://github.com/Kdcargill/ShadyDealer/actions/workflows/ci.yml/badge.svg)](https://github.com/Kdcargill/ShadyDealer/actions/workflows/ci.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
+A rogue supplies addon for **World of Warcraft: Forever**. It has its own menu window, drawn to look like EllesmereUI's options panel: a sidebar, a header with tabs, striped rows, switches, sliders and dropdowns, kept compact (760 x 480, slim rows). Every slider's number box can be typed in too: click it, type a number, and press Enter (Escape puts the old one back). Stock targets go up to 1000 that way, past the slider's 100. It is not part of EllesmereUI. If EllesmereUI is installed, ShadyDealer only borrows its accent color and font so the two match. Without it, ShadyDealer uses EllesmereUI's default bronze for WoW Forever.
+
+## What it does
+- **Tracks stock.** It counts Flash Powder (Vanish), Blinding Powder (Blind), Thistle Tea and every poison against a "keep this many" target you set. For poisons it counts only your best known rank, unless you turn that off.
+- **Warns you.** It tells you when supplies run low, when a weapon has no poison, and when a poison is about to wear off. The warning shows on screen, with a sound and a line in chat. If EllesmereUI's AuraBuff Reminders already reminds you about weapon poisons (its Weapon Imbues switch), ShadyDealer's two weapon warnings start off so you don't get both; switch them on under Alerts and Bar > Alerts if you want them anyway.
+- **Finds the nearest vendor.** The coin pouch on the tracker bar (or `/shady vendor`) works out what you need, finds the closest vendor of your faction that sells the most of it, and puts a waypoint on your map. **An arrow pops up** in a small window: it turns to point at the vendor as you move, counts down the distance, shows the vendor's name and spot, and closes itself when you get there. Drag it anywhere; its size and an off switch are under Vendors > Auto Buy. If TomTom is installed, its arrow shows too. The Vendors > Nearest Vendor page lists the eight closest vendors, each with a Waypoint button.
+- **Buys for you.** When you talk to a vendor, it buys Flash Powder and the reagents for the poisons you're short on. Above a gold limit you set, it asks first.
+- **Helps you craft.** The Craft buttons open Poisons and make what you're short, as far as your reagents go. The game needs one click from you per craft.
+- **Tracker bar.** It shows your weapon poison timers, an icon with a count for each supply, and the vendor button. Icons sit three to a row in this order: weapon icons, supplies, the vendor button, then all the poisons together. Further ones flow down into new rows (Icons per row under Alerts and Bar > Tracker Bar). Left-click a poison to put it on your main hand, right-click for your off hand, and middle-click to make more. Clicking puts on the highest rank you carry; making more always makes the highest rank you know (ShadyDealer remembers your recipes each time the Poisons window is open). Drag the bar by the strip above it. A small **Restock** strip on top shows how many supplies are short ("Restock (3)"); click it for the step-by-step guide to get everything. Right-click the bar for a menu of what it shows (the Restock strip included): the main and off hand poison icons (off by default when EllesmereUI's buff reminders already remind you about weapon poisons), Blinding Powder, the vendor button, and Lock.
+- **Fastest route with Shortest Path Forever.** If Shortest Path Forever is installed, ShadyDealer hands it the vendor and its arrow follows that fastest route (flight paths, boats, zeppelins, portals) instead of pointing straight at the vendor. The arrow points at the next turn, shows the time left, and shows the step to take ("Fly to Crossroads"); the step-by-step guide shows it as "Next: ..." and lists the route's legs under the step under way ("Walk to Orgrimmar flight master", "Fly to Crossroads", "Walk to Rekkul", each with its time). If Shortest Path Forever hasn't learned any of this character's flight points on the continent, it can only plan walking: ShadyDealer says so in chat once per session and shows "Sync flights: open a flight master's map in ..." in the guide. Shortest Path's own arrow is hidden while ShadyDealer's is up and comes back when it closes. Without it, or with the switch off (Vendors > Auto Buy), the arrow points straight at the vendor.
+- **Bank and alts.** Supplies in your bank count toward your targets (the game knows your bank once you've opened it), and the step-by-step guide adds a "Take ... from your bank" step at the nearest banker. With Syndicator installed, vendor and Auction House steps note which of your other characters hold the item ("Dust of Decay on Bankalt 40") so you can mail it over.
+- **Restocker.** If Restocker also restocks an item, ShadyDealer buys only what Restocker won't, and says once which items overlap.
+- **Gold and prices.** ShadyDealer remembers what vendors charge (or reads Auctionator's vendor prices). The guide shows each step's cost and the whole trip's total, and warns in red when you don't have the gold. With Auctionator's Auction House prices it sends you to the Auction House for anything cheaper there.
+- **Before a dungeon.** Entering a dungeon or joining a group: a note of any supplies under target ("Entering a dungeon: low on Flash Powder 4/20").
+- **New poison ranks.** When you reach the level for a better rank of a poison you track, ShadyDealer says your trainer can teach it, and the guide puts "Learn ..." first, at the nearest rogue trainer, buying reagents for the new rank.
+- **`/sd status`.** Lists what ShadyDealer sees: your recipes and trainable ranks, what you'd buy and where, and whether Shortest Path Forever (and flight point sync), EllesmereUI's reminders, Syndicator, Auctionator, Restocker and TomTom are there.
+- **Step-by-step guide.** Click to make something while you're short on reagents (a poison's middle-click, Blinding Powder, or Craft in the menu) and a window opens in the middle of the screen with every step to reach your target: which vendor to visit and what to buy there, what to get at the Auction House, then what to make. The current step has an arrow pointing the way and a button for it (Show on the map, Buy it now at an open vendor, Fill it in at the Auction House, or Make). Steps tick themselves off as your bags fill. `/sd steps` opens it for everything at once; the switch is under Vendors > Auto Buy.
+- **Shops at the Auction House.** Blinding Powder sits on the bar even before you learn it. Click it while the Auction House is open and it opens the Fadeleaf buy page with the amount you need already filled in (enough for what's missing from your Blinding Powder target, minus the Fadeleaf in your bags; 1 Fadeleaf makes 3, and it crafts in whole batches, so at most 2 extra). You still press Buy Now yourself.
+
+- **Minimap button.** A round rogue icon (daggers in green poison flame) on the minimap: left-click opens the menu, right-click shows the way to the nearest vendor, hover lists what you need, drag to move it around the edge. EllesmereUI's minimap picks it up into its buttons section like other addon buttons. It's also in the game's addon menu (the puzzle piece), and Settings > Tracker Bar has a switch to hide it.
+
+## Commands
+`/shady` or `/sd` opens or closes the menu window. It's also in the game's Options > AddOns list. Either one works with the other commands: `/shady vendor`, `/shady arrow` (hide the arrow, or show the way again), `/shady list`, `/shady steps` (step-by-step guide for everything), `/shady status` (what ShadyDealer sees), `/shady buy` and `/shady bar`.
+
+## Install
+1. Download the latest `ShadyDealer-x.y.z.zip` from [Releases](https://github.com/Kdcargill/ShadyDealer/releases).
+2. Unzip it into `World of Warcraft\_forever_\Interface\AddOns\` so you have `AddOns\ShadyDealer\ShadyDealer.toc`.
+3. Restart the game or type `/reload`, then type `/sd`.
+
+Installing from a copy of this repository works too: copy the folder (without `tools/` and `.github/`) to `AddOns\ShadyDealer`.
+
+## Works with (all optional)
+| Addon | What ShadyDealer does with it |
+|---|---|
+| EllesmereUI | Borrows its accent color and font; turns its own weapon alerts off when EllesmereUI's buff reminders already remind you |
+| Shortest Path Forever | Follows its fastest route (flights, boats, portals) with ShadyDealer's own arrow |
+| TomTom | Adds a TomTom waypoint too |
+| Syndicator | Shows which of your other characters hold an item |
+| Auctionator | Auction House and vendor prices for costs and the cheaper source |
+| Restocker | Leaves the items Restocker restocks to Restocker |
+
+## Known limitations
+- The Craft button: it opens the profession through the game's crafting functions, which Forever may handle differently. You can always craft in the Poisons tab of the professions window.
+
+- Built for WoW: Forever (Interface 16001). Other clients are untested.
+
+## Bugs and ideas
+Open an [issue](https://github.com/Kdcargill/ShadyDealer/issues/new/choose). For a Lua error, include the text from BugSack, and the output of `/sd status`.
+
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Credits and license
+- Vendor, auctioneer, trainer and banker locations come from the QuestieDB database that ships with Questie.
+- Which continent each flight point is on comes from Shortest Path Forever's flight data (`tools/extract_taxi.py`).
+- Works alongside, but does not need: EllesmereUI, Shortest Path Forever, TomTom, Syndicator, Auctionator and Restocker.
+
+ShadyDealer is released under the GNU General Public License v3.0 or later (see `LICENSE`), the same license as the data it builds on.

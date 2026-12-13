@@ -1,0 +1,649 @@
+-- ShadyDealer: stock counts, shopping list, alerts, vendor auto-buy and crafting.
+local ADDON, SD = ...
+_G.ShadyDealer = SD
+
+SD.version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version") or "1.0.0"
+-- A copy straight from the repository still has the packager's placeholder.
+if SD.version:find("@", 1, true) then SD.version = "dev" end
+
+local DEFAULTS = {
+    targets = {},              -- [key] = how many to keep; filled from Data.lua defaults
+    warnPct = 25,              -- warn when stock is at or below this share of the target
+    alertLowStock = true,
+    -- alertMissingPoison / alertExpiring: nil until you choose. Then they are on,
+    -- unless EllesmereUI's buff reminders already remind you about weapon poisons.
+    expiringMins = 5,
+    alertSound = true,
+    alertChat = true,
+    autoBuy = true,
+    buyReagents = true,        -- buy poison reagents as well as Flash Powder
+    goldCap = 10,              -- ask before spending more than this (gold) in one visit
+    ignoreLowerRanks = true,   -- only the best rank you know counts toward a poison target
+    useTomTom = true,
+    useShortestPath = true,
+    useBank = true,            -- supplies in your bank count (the guide adds a bank step)
+    useAlts = true,            -- show what your other characters hold (Syndicator)
+    preferCheaper = true,      -- buy at the Auction House when Auctionator says it's cheaper
+    alertDungeon = true,       -- check supplies when entering a dungeon or joining a group
+    alertNewRanks = true,      -- say when your trainer has a better poison rank
+    prices = {},               -- vendor prices seen, copper per item    -- follow Shortest Path Forever's fastest route when it's installed
+    mainHandPoison = "instant",
+    offHandPoison = "crippling",
+    minimap = { hide = false, angle = 225 },  -- the minimap button
+    learned = {},
+    steps = {                  -- the step-by-step guide window
+        enabled = true,        -- open it when you click to craft and are short on reagents
+        point = "CENTER", relPoint = "CENTER", x = 0, y = 120,
+    },              -- [recipeID] = true: poison recipes seen as learned in the Poisons window
+    arrow = {                  -- the arrow that points to a vendor
+        shown = true, scale = 1,
+        point = "TOP", relPoint = "TOP", x = 0, y = -140,
+    },
+    hud = {
+        shown = true, locked = false, scale = 1, iconSize = 30, spacing = 2,
+        -- showWeapons: the main/off hand poison icons. nil until you choose: then shown,
+        -- unless EllesmereUI's buff reminders already remind you about weapon poisons.
+        showShop = true, showBlinding = true, showRestock = true, columns = 3,
+        point = "CENTER", relPoint = "CENTER", x = 0, y = -220,
+    },
+}
+
+local function CopyDefaults(src, dst)
+    for k, v in pairs(src) do
+        if type(v) == "table" then
+            if type(dst[k]) ~= "table" then dst[k] = {} end
+            CopyDefaults(v, dst[k])
+        elseif dst[k] == nil then
+            dst[k] = v
+        end
+    end
+end
+
+function SD:ResetSettings()
+    local learned = ShadyDealerDB.learned
+    wipe(ShadyDealerDB)
+    ShadyDealerDB.schema = 4
+    ShadyDealerDB.learned = learned
+    self:InitDB()
+    self:Changed("settings")
+end
+
+function SD:InitDB()
+    ShadyDealerDB = ShadyDealerDB or {}
+    -- Settings version 2: the weapon alerts were plain "on" defaults before; let them
+    -- follow EllesmereUI's reminder unless they were switched off on purpose.
+    if (ShadyDealerDB.schema or 1) < 2 then
+        if ShadyDealerDB.alertMissingPoison == true then ShadyDealerDB.alertMissingPoison = nil end
+        if ShadyDealerDB.alertExpiring == true then ShadyDealerDB.alertExpiring = nil end
+        ShadyDealerDB.schema = 2
+    end
+    -- Version 3: the bar's main/off hand icons follow EllesmereUI's reminder too.
+    if ShadyDealerDB.schema < 3 then
+        if type(ShadyDealerDB.hud) == "table" and ShadyDealerDB.hud.showWeapons == true then
+            ShadyDealerDB.hud.showWeapons = nil
+        end
+        ShadyDealerDB.schema = 3
+    end
+    -- Version 4: a more compact bar (30 px icons, 2 px gaps) unless the size was changed on purpose.
+    if ShadyDealerDB.schema < 4 then
+        local hud = ShadyDealerDB.hud
+        if type(hud) == "table" then
+            if hud.iconSize == 34 then hud.iconSize = nil end
+            if hud.spacing == 4 then hud.spacing = nil end
+        end
+        ShadyDealerDB.schema = 4
+    end
+    CopyDefaults(DEFAULTS, ShadyDealerDB)
+    for key, entry in pairs(self.BY_KEY) do
+        if ShadyDealerDB.targets[key] == nil then ShadyDealerDB.targets[key] = entry.default or 0 end
+    end
+    self.db = ShadyDealerDB
+end
+
+-------------------------------------------------------------------------------
+-- Small helpers
+-------------------------------------------------------------------------------
+local GetItemCount = (C_Item and C_Item.GetItemCount) or GetItemCount
+
+function SD:Count(itemID)
+    return GetItemCount(itemID, false, false) or 0
+end
+
+function SD:ItemName(itemID)
+    local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+    if not name and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
+    return name or self.FALLBACK_NAMES[itemID] or ("item " .. itemID)
+end
+
+function SD:ItemIcon(itemID)
+    local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID)
+    return icon or 134400 -- question mark
+end
+
+function SD:Print(msg)
+    local r, g, b = 0.86, 0.65, 0.5
+    if self.Style then r, g, b = self.Style.Accent() end
+    print(("|cff%02x%02x%02xShadyDealer|r %s"):format(r * 255, g * 255, b * 255, msg))
+end
+
+function SD:Money(copper)
+    if C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString then
+        return C_CurrencyInfo.GetCoinTextureString(copper)
+    end
+    return GetMoneyString and GetMoneyString(copper) or tostring(copper)
+end
+
+-- Listeners: the tracker bar and the options pages refresh through here.
+SD.listeners = {}
+function SD:OnChange(fn) self.listeners[#self.listeners + 1] = fn end
+function SD:Changed(why)
+    for _, fn in ipairs(self.listeners) do
+        local ok, err = pcall(fn, why)
+        if not ok then geterrorhandler()(err) end
+    end
+end
+
+-------------------------------------------------------------------------------
+-- Ranks and stock
+-------------------------------------------------------------------------------
+local function KnowsRecipe(rank)
+    return SD:KnowsRecipe(rank)
+end
+
+function SD:KnowsRecipe(rank)
+    if SD.db and SD.db.learned[rank.recipe] then return true end
+    if IsPlayerSpell and IsPlayerSpell(rank.recipe) then return true end
+    if C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo then
+        local ok, info = pcall(C_TradeSkillUI.GetRecipeInfo, rank.recipe)
+        if ok and info and info.learned then return true end
+    end
+    return false
+end
+
+-- While the Poisons window is open the game lists every recipe you know: remember
+-- them, so the best rank is known even when the window is closed.
+function SD:ScanRecipes()
+    local TS = C_TradeSkillUI
+    if not (TS and TS.GetRecipeInfo and TS.IsTradeSkillReady and TS.IsTradeSkillReady()) then return false end
+    local found = false
+    for _, entry in ipairs(self:AllEntries()) do
+        for _, rank in ipairs(entry.ranks or {}) do
+            local ok, info = pcall(TS.GetRecipeInfo, rank.recipe)
+            if ok and info and info.learned and not self.db.learned[rank.recipe] then
+                self.db.learned[rank.recipe] = true
+                found = true
+            end
+        end
+    end
+    if found then self:Changed("recipes") end
+    return found
+end
+
+-- Does the game tell us about any rogue recipe at all? If it does, trust it;
+-- if not (profession data not loaded), we guess by level instead.
+function SD:RecipeDataKnown()
+    for _, entry in ipairs(self:AllEntries()) do
+        for _, rank in ipairs(entry.ranks or {}) do
+            if KnowsRecipe(rank) then return true end
+        end
+    end
+    return false
+end
+
+-- The best rank this character can make.
+function SD:BestRank(entry)
+    if not entry.ranks then return nil end
+    for i = #entry.ranks, 1, -1 do
+        if KnowsRecipe(entry.ranks[i]) then return entry.ranks[i], i, true end
+    end
+    if self:RecipeDataKnown() then return nil end
+    local level = UnitLevel("player") or 1
+    for i = #entry.ranks, 1, -1 do
+        if level >= entry.ranks[i].level then return entry.ranks[i], i, false end
+    end
+    return nil
+end
+
+-- The poison to put on a weapon: the highest rank in your bags, else the best you know.
+function SD:ApplyItem(entry)
+    if not entry.isPoison then return entry.item end
+    for i = #entry.ranks, 1, -1 do
+        if self:Count(entry.ranks[i].item) > 0 then return entry.ranks[i].item end
+    end
+    return self:EntryItem(entry)
+end
+
+-- The item this entry is counted as (the best rank for poisons).
+function SD:EntryItem(entry)
+    if entry.isPoison then
+        local rank = self:BestRank(entry)
+        return rank and rank.item or entry.ranks[1].item
+    end
+    return entry.item
+end
+
+function SD:Have(entry)
+    if entry.isPoison then
+        if self.db.ignoreLowerRanks then return self:Count(self:EntryItem(entry)) end
+        local n = 0
+        for _, r in ipairs(entry.ranks) do n = n + self:Count(r.item) end
+        return n
+    end
+    return self:Count(entry.item)
+end
+
+function SD:Target(entry) return self.db.targets[entry.key] or 0 end
+
+function SD:Shortfall(entry)
+    return math.max(0, self:Target(entry) - self:Have(entry))
+end
+
+function SD:IsLow(entry)
+    local target = self:Target(entry)
+    if target <= 0 then return false end
+    return self:Have(entry) <= math.floor(target * self.db.warnPct / 100)
+end
+
+-- Can this character use the entry at all yet (level, learned)?
+function SD:Available(entry)
+    if entry.isPoison or entry.kind == "craft" then return self:BestRank(entry) ~= nil end
+    if entry.spells then
+        for _, id in ipairs(entry.spells) do
+            if IsPlayerSpell and IsPlayerSpell(id) then return true end
+        end
+        return false
+    end
+    return true
+end
+
+function SD:AllEntries()
+    local list = {}
+    for _, s in ipairs(self.SUPPLIES) do list[#list + 1] = s end
+    for _, p in ipairs(self.POISONS) do list[#list + 1] = p end
+    return list
+end
+
+-- How many crafts make `count` items. A recipe can make several per craft
+-- (Blinding Powder: 3), so this rounds up: at most makes - 1 extra (2 for Blinding Powder).
+function SD:CraftsFor(rank, count)
+    local makes = rank.makes or 1
+    return math.ceil(math.max(0, count) / makes)
+end
+
+-- What to buy to reach every target: { [itemID] = count }.
+-- Flash Powder directly; poisons and Blinding Powder as their reagents.
+function SD:ShoppingList()
+    local want = {}
+    for _, entry in ipairs(self:AllEntries()) do
+        local short = self:Available(entry) and self:Shortfall(entry) or 0
+        -- finished ones waiting in your bank don't need making
+        if short > 0 and entry.kind == "craft" and self.BankCount then
+            short = math.max(0, short - self:BankCount(self:EntryItem(entry)))
+        end
+        if short > 0 then
+            if entry.kind == "vendor" then
+                want[entry.item] = (want[entry.item] or 0) + short
+            elseif entry.kind == "craft" and self.db.buyReagents then
+                local rank = self:BestRank(entry)
+                if rank then
+                    local crafts = self:CraftsFor(rank, short)
+                    for reagent, per in pairs(rank.reagents) do
+                        want[reagent] = (want[reagent] or 0) + per * crafts
+                    end
+                end
+            end
+        end
+    end
+    local list = {}
+    for itemID, n in pairs(want) do
+        -- what's in your bags (reagents) and your bank counts
+        local need = n - (SD.REAGENT_SET[itemID] and self:Count(itemID) or 0) - (self.BankCount and self:BankCount(itemID) or 0)
+        if need > 0 then list[itemID] = need end
+    end
+    return list
+end
+
+SD.REAGENT_SET = {}
+for _, id in pairs(SD.REAGENT) do SD.REAGENT_SET[id] = true end
+
+-------------------------------------------------------------------------------
+-- Weapons
+-------------------------------------------------------------------------------
+local function IsWeapon(slot)
+    local id = GetInventoryItemID("player", slot)
+    if not id then return false end
+    local classID = select(6, C_Item.GetItemInfoInstant(id))
+    return classID == 2 -- Enum.ItemClass.Weapon
+end
+
+-- { [16] = { has, msLeft, charges }, [17] = ... } for the weapons equipped.
+function SD:WeaponStatus()
+    local hasMH, mhMs, mhCharges, _, hasOH, ohMs, ohCharges = GetWeaponEnchantInfo()
+    local out = {}
+    if IsWeapon(16) then out[16] = { has = hasMH, ms = mhMs or 0, charges = mhCharges or 0 } end
+    if IsWeapon(17) then out[17] = { has = hasOH, ms = ohMs or 0, charges = ohCharges or 0 } end
+    return out
+end
+
+-------------------------------------------------------------------------------
+-- Alerts
+-------------------------------------------------------------------------------
+local warned = {}       -- [key] = true while that warning stands
+local lastWeaponWarn = 0
+
+function SD:Alert(msg, key)
+    if key and warned[key] then return end
+    if key then warned[key] = true end
+    local r, g, b = self.Style.Accent()
+    if UIErrorsFrame then UIErrorsFrame:AddMessage("ShadyDealer: " .. msg, r, g, b, 1, 5) end
+    if self.db.alertChat then self:Print(msg) end
+    if self.db.alertSound and PlaySound and SOUNDKIT then PlaySound(SOUNDKIT.RAID_WARNING or 8959, "Master") end
+end
+
+function SD:CheckStock()
+    if not self.db.alertLowStock then return end
+    local fresh = {}
+    for _, entry in ipairs(self:AllEntries()) do
+        local key = "low:" .. entry.key
+        if self:Available(entry) and self:IsLow(entry) then
+            if not warned[key] then
+                warned[key] = true
+                local have, name = self:Have(entry), self:ItemName(self:EntryItem(entry))
+                fresh[#fresh + 1] = ("%s %d/%d"):format(name, have, self:Target(entry))
+            end
+        else
+            warned[key] = nil
+        end
+    end
+    if #fresh > 0 then
+        self:Alert("Low on " .. table.concat(fresh, ", ") .. ". Click the coin pouch on the bar for the nearest vendor.")
+    end
+end
+
+-- Is EllesmereUI's AuraBuff Reminders set to remind you about weapon poisons?
+function SD:EllesmereRemindsPoisons()
+    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("EllesmereUIAuraBuffReminders")
+    local lite = EllesmereUI and EllesmereUI.Lite
+    if not (loaded and lite and lite._dbRegistry) then return false end
+    for _, db in pairs(lite._dbRegistry) do
+        if db.svName == "EllesmereUIAuraBuffRemindersDB" or db.folder == "EllesmereUIAuraBuffReminders" then
+            local p = db.profile
+            local display = p and p.display
+            if display and display.remindersEnabled == false then return false end
+            return p and p.forever and p.forever.weaponImbue == true or false
+        end
+    end
+    return false
+end
+
+-- A weapon alert setting as it stands: your choice, or by default on unless
+-- EllesmereUI already reminds you (so you don't get the same warning twice).
+function SD:WeaponAlert(key)
+    local v = self.db[key]
+    if v ~= nil then return v end
+    return not self:EllesmereRemindsPoisons()
+end
+
+-- Show the main/off hand poison icons on the bar? Your choice, or by default
+-- yes unless EllesmereUI already reminds you about weapon poisons.
+function SD:ShowWeaponIcons()
+    local v = self.db.hud.showWeapons
+    if v ~= nil then return v end
+    return not self:EllesmereRemindsPoisons()
+end
+
+function SD:CheckWeapons()
+    if InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
+    local missingOn, expiringOn = self:WeaponAlert("alertMissingPoison"), self:WeaponAlert("alertExpiring")
+    if not (missingOn or expiringOn) then return end
+    if (UnitLevel("player") or 1) < 20 then return end
+    if GetTime() - lastWeaponWarn < 60 then return end
+    local labels = { [16] = "Main hand", [17] = "Off hand" }
+    for slot, st in pairs(self:WeaponStatus()) do
+        local poisonKey = slot == 16 and self.db.mainHandPoison or self.db.offHandPoison
+        local entry = self.BY_KEY[poisonKey]
+        if entry and self:Have(entry) > 0 then
+            if not st.has and missingOn then
+                self:Alert(("%s has no poison. Click %s on the tracker bar."):format(labels[slot], entry.name))
+                lastWeaponWarn = GetTime()
+                return
+            elseif st.has and expiringOn and st.ms < self.db.expiringMins * 60000 then
+                self:Alert(("%s poison runs out in %d min."):format(labels[slot], math.ceil(st.ms / 60000)))
+                lastWeaponWarn = GetTime()
+                return
+            end
+        end
+    end
+end
+
+-------------------------------------------------------------------------------
+-- Vendor auto-buy
+-------------------------------------------------------------------------------
+local MerchantItem
+function SD:MerchantItem(i) return MerchantItem(i) end
+MerchantItem = function(i)
+    if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+        local info = C_MerchantFrame.GetItemInfo(i)
+        if info then return info.price or 0, info.stackCount or 1, info.numAvailable or -1 end
+    end
+    local _, _, price, quantity, numAvailable = GetMerchantItemInfo(i)
+    return price or 0, quantity or 1, numAvailable or -1
+end
+
+function SD:PlanPurchase()
+    local list = self:ShoppingList()
+    local plan, total = {}, 0
+    for i = 1, GetMerchantNumItems() do
+        local id = GetMerchantItemID(i)
+        local need = id and list[id]
+        -- Restocker tops your bags up too: buy only what it won't
+        if need and self.RestockerWillBuy then need = need - self:RestockerWillBuy(id) end
+        if need and need > 0 then
+            local price, batch, available = MerchantItem(i)
+            local batches = math.ceil(need / batch)
+            if available and available >= 0 then batches = math.min(batches, available) end
+            if batches > 0 then
+                plan[#plan + 1] = { index = i, item = id, batches = batches, batch = batch, cost = price * batches }
+                total = total + price * batches
+            end
+        end
+    end
+    return plan, total
+end
+
+function SD:BuyPlan(plan)
+    local bought = {}
+    for _, p in ipairs(plan) do
+        if p.batch > 1 then
+            for _ = 1, p.batches do BuyMerchantItem(p.index) end
+        else
+            local left = p.batches
+            local maxStack = GetMerchantItemMaxStack(p.index) or 20
+            while left > 0 do
+                local n = math.min(left, maxStack)
+                BuyMerchantItem(p.index, n)
+                left = left - n
+            end
+        end
+        bought[#bought + 1] = ("%d %s"):format(p.batches * p.batch, self:ItemName(p.item))
+    end
+    if #bought > 0 then self:Print("Bought " .. table.concat(bought, ", ") .. ".") end
+end
+
+function SD:OnMerchantShow(force)
+    if not (self.db.autoBuy or force) then return end
+    local plan, total = self:PlanPurchase()
+    if #plan == 0 then
+        if force then self:Print("This vendor has nothing on your shopping list.") end
+        return
+    end
+    if total > GetMoney() then
+        self:Print(("Not enough money for your restock (%s)."):format(self:Money(total)))
+        return
+    end
+    if total > self.db.goldCap * 10000 then
+        local msg = ("Spend %s restocking rogue supplies here?"):format(self:Money(total))
+        self.Style.Confirm("ShadyDealer", msg, "Buy", function() self:BuyPlan(plan) end)
+    else
+        self:BuyPlan(plan)
+    end
+end
+
+-------------------------------------------------------------------------------
+-- Crafting (each craft needs your click: the game does not let addons craft on their own)
+-------------------------------------------------------------------------------
+function SD:CanCraftCount(rank)
+    local n = math.huge
+    for reagent, per in pairs(rank.reagents) do
+        n = math.min(n, math.floor(self:Count(reagent) / per))
+    end
+    return n == math.huge and 0 or n
+end
+
+-- fromSteps: clicked in the step-by-step guide (don't open the guide again).
+function SD:Craft(entry, fromSteps)
+    self:ScanRecipes()
+    local rank = self:BestRank(entry) -- always the highest rank you know
+    -- crafts to reach the target (whole crafts: never more than makes - 1 extra)
+    local want = rank and math.max(1, self:CraftsFor(rank, self:Shortfall(entry))) or 1
+    -- Short on reagents (or the recipe): the step-by-step guide shows what to do.
+    if not fromSteps and self.db.steps.enabled and self.OpenSteps
+       and (not rank or self:CanCraftCount(rank) < want) and self:Shortfall(entry) > 0 then
+        self:OpenSteps({ entry })
+        return
+    end
+    if not rank then self:Print("You can't make " .. (entry.name or self:ItemName(entry.item)) .. " yet.") return end
+    local can = self:CanCraftCount(rank)
+    local name = self:ItemName(rank.item)
+    if can == 0 then
+        local vendorSells = true
+        for reagent in pairs(rank.reagents) do
+            if not (self.ITEM_VENDORS and self.ITEM_VENDORS[reagent]) then vendorSells = false end
+        end
+        if vendorSells then
+            self:Print(("No reagents for %s. Find a vendor with /shady vendor."):format(name))
+        else
+            self:Print(("No reagents for %s. Open the Auction House and click it on the bar to shop for them."):format(name))
+        end
+        return
+    end
+    local n = math.min(want, can)          -- crafts
+    local items = n * (rank.makes or 1)    -- what they make
+    local what = items .. " " .. name .. ((rank.makes or 1) > 1 and (" (%d crafts)"):format(n) or "")
+    local TS = C_TradeSkillUI
+    if not (TS and TS.CraftRecipe) then
+        self:Print("Open your Poisons profession and make " .. what .. ".")
+        return
+    end
+    local ready = TS.IsTradeSkillReady and TS.IsTradeSkillReady()
+    if not ready then
+        if TS.OpenTradeSkill then pcall(TS.OpenTradeSkill, self.POISONS_SKILL_LINE) end
+        self:Print("Opened Poisons. Click Craft again to make " .. what .. ".")
+        return
+    end
+    local ok = pcall(TS.CraftRecipe, rank.recipe, n)
+    if ok then
+        self:Print(("Making %s. Moving cancels it."):format(what))
+    else
+        self:Print("The game would not start that craft. Open Poisons and make " .. name .. " there.")
+    end
+end
+
+-------------------------------------------------------------------------------
+-- Events
+-------------------------------------------------------------------------------
+local ev = CreateFrame("Frame")
+local pending
+
+local function Refresh()
+    pending = nil
+    SD:Changed("bags")
+    SD:CheckStock()
+end
+
+local function Queue()
+    if pending then return end
+    pending = true
+    C_Timer.After(0.5, Refresh)
+end
+
+ev:RegisterEvent("ADDON_LOADED")
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:SetScript("OnEvent", function(_, event, arg1)
+    if event == "ADDON_LOADED" and arg1 == ADDON then
+        SD:InitDB()
+    elseif event == "PLAYER_LOGIN" then
+        local _, class = UnitClass("player")
+        SD.isRogue = class == "ROGUE"
+        SD.Style.Init()
+        if SD.InitHUD then SD:InitHUD() end
+        if SD.InitMinimapButton then SD:InitMinimapButton() end
+        if SD.RegisterOptions then SD:RegisterOptions() end
+        if not SD.isRogue then return end
+        ev:RegisterEvent("BAG_UPDATE_DELAYED")
+        ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+        ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+        ev:RegisterEvent("UNIT_INVENTORY_CHANGED")
+        ev:RegisterEvent("MERCHANT_SHOW")
+        ev:RegisterEvent("LEARNED_SPELL_IN_SKILL_LINE")
+        ev:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
+        ev:RegisterEvent("TRADE_SKILL_SHOW")
+        ev:RegisterEvent("PLAYER_LEVEL_UP")
+        C_Timer.NewTicker(10, function() SD:CheckWeapons(); SD:Changed("tick") end)
+        -- Ask the game for item names and icons now so the panel shows them.
+        for _, entry in ipairs(SD:AllEntries()) do
+            SD:ItemName(entry.item or entry.ranks[1].item)
+            if entry.ranks then for _, r in ipairs(entry.ranks) do SD:ItemName(r.item) end end
+        end
+        for _, id in pairs(SD.REAGENT) do SD:ItemName(id) end
+    elseif event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_SHOW" then
+        SD:ScanRecipes()
+        Queue()
+    elseif event == "MERCHANT_SHOW" then
+        C_Timer.After(0.2, function()
+            if SD.LearnPrices then SD:LearnPrices() end
+            SD:OnMerchantShow()
+        end)
+    elseif event == "UNIT_INVENTORY_CHANGED" then
+        if arg1 == "player" then Queue() end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        C_Timer.After(3, function() Refresh(); SD:CheckWeapons() end)
+    elseif SD.isRogue then
+        Queue()
+    end
+end)
+
+-------------------------------------------------------------------------------
+-- Slash commands
+-------------------------------------------------------------------------------
+SLASH_SHADYDEALER1 = "/shady"
+SLASH_SHADYDEALER2 = "/sd"
+SLASH_SHADYDEALER3 = "/shadydealer"
+SlashCmdList.SHADYDEALER = function(msg)
+    local cmd = (msg or ""):lower():match("^%s*(%S*)")
+    if cmd == "vendor" or cmd == "v" then
+        SD:GoToBestVendor()
+    elseif cmd == "list" then
+        local any
+        for itemID, n in pairs(SD:ShoppingList()) do
+            any = true
+            SD:Print(("Need %d %s"):format(n, SD:ItemName(itemID)))
+        end
+        if not any then SD:Print("Your supplies are stocked.") end
+    elseif cmd == "buy" then
+        if MerchantFrame and MerchantFrame:IsShown() then SD:OnMerchantShow(true) else SD:Print("Talk to a vendor first.") end
+    elseif cmd == "steps" then
+        if SD:StepsOpen() then SD:CloseSteps() else SD:OpenSteps(SD:AllEntries(), "Restock everything") end
+    elseif cmd == "status" then
+        SD:PrintStatus()
+    elseif cmd == "arrow" then
+        if SD:ArrowTarget() then SD:HideArrow() else SD:GoToBestVendor() end
+    elseif cmd == "bar" then
+        SD.db.hud.shown = not SD.db.hud.shown
+        SD:Changed("settings")
+    elseif cmd == "help" then
+        SD:Print("/shady or /sd opens the menu. Add vendor (point the arrow at the nearest vendor for what you need), arrow (hide or show the arrow), list (what you need), steps (step-by-step guide to restock everything), buy (restock at an open vendor), status (what ShadyDealer sees: recipes, other addons, flight points) or bar (show or hide the tracker bar).")
+    else
+        SD:OpenOptions()
+    end
+end

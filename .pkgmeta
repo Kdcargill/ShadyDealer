@@ -1,0 +1,14 @@
+package-as: ShadyDealer
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - tools
+  - .github
+  - .luacheckrc
+  - .editorconfig
+  - .gitattributes
+  - CONTRIBUTING.md
+  - CLAUDE.md

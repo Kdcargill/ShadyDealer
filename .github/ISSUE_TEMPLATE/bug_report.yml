@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in ShadyDealer is broken or shows a Lua error.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: ShadyDealer version
+      description: Shown in the settings window under the name, or in the AddOns list.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of /sd status
+      description: Type `/sd status` in game and paste what it prints.
+      render: text
+  - type: textarea
+    id: error
+    attributes:
+      label: Lua error
+      description: The full error text from BugSack or the error window, if there was one.
+      render: text
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: addons
+    attributes:
+      label: Other addons
+      description: Does it still happen with only ShadyDealer enabled?

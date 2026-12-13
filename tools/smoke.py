@@ -1,0 +1,867 @@
+"""Syntax-check and smoke-test ShadyDealer under Lua 5.1 with a mocked WoW API.
+
+Usage: venv/python smoke.py <addon folder>
+"""
+import os, sys
+from lupa import lua51
+
+folder = sys.argv[1]
+FILES = ["Data.lua", "VendorData.lua", "TaxiData.lua", "Style.lua", "Core.lua", "Vendors.lua", "Arrow.lua", "Route.lua", "Options.lua", "HUD.lua", "Auction.lua", "Extras.lua", "Steps.lua", "Minimap.lua"]
+
+lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+
+# 1. syntax
+bad = False
+for f in FILES:
+    src = open(os.path.join(folder, f), encoding="utf-8").read()
+    ok, err = lua.eval("function(s, n) local f, e = loadstring(s, n) return f ~= nil, e or '' end")(src, "@" + f)
+    if not ok:
+        print("SYNTAX", err); bad = True
+if bad:
+    sys.exit(1)
+print("syntax ok:", len(FILES), "files")
+
+MOCK = r'''
+local unpack = unpack
+wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+tinsert = table.insert
+geterrorhandler = function() return function(e) error(e, 0) end end
+math.huge = math.huge
+STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+CANCEL = "Cancel"
+SOUNDKIT = { RAID_WARNING = 8959 }
+UISpecialFrames = {}
+PRINTS = {}
+print = function(...) local t = {} for i = 1, select("#", ...) do t[#t+1] = tostring(select(i, ...)) end PRINTS[#PRINTS+1] = table.concat(t, " ") end
+PlaySound = function() end
+
+-- frames
+local Frame = {}
+Frame.__index = function(self, k)
+    local v = rawget(Frame, k)
+    if v then return v end
+    if type(k) == "string" and k:match("^%u") then return function() return nil end end
+    return nil
+end
+local nextName = 0
+local function NewFrame(kind, name, parent)
+    local f = setmetatable({ _kind = kind, _scripts = {}, _attr = {}, _shown = true, _w = 800, _h = 20, _parent = parent }, Frame)
+    if name then _G[name] = f end
+    return f
+end
+function Frame:CreateTexture() return NewFrame("Texture") end
+function Frame:CreateFontString() return NewFrame("FontString") end
+function Frame:SetScript(k, fn) self._scripts[k] = fn end
+function Frame:GetScript(k) return self._scripts[k] end
+function Frame:HookScript(k, fn) self._scripts[k] = fn end
+function Frame:SetAttribute(k, v) self._attr[k] = v end
+function Frame:GetAttribute(k) return self._attr[k] end
+function Frame:Show() self._shown = true; if self._scripts.OnShow then self._scripts.OnShow(self) end end
+function Frame:Hide() self._shown = false end
+function Frame:SetShown(v) if v then self:Show() else self:Hide() end end
+function Frame:IsShown() return self._shown end
+function Frame:SetSize(w, h) self._w, self._h = w, h end
+function Frame:SetWidth(w) self._w = w end
+function Frame:SetHeight(h) self._h = h end
+function Frame:GetWidth() return self._w end
+function Frame:GetHeight() return self._h end
+function Frame:GetSize() return self._w, self._h end
+function Frame:GetStringWidth() return 60 end
+function Frame:GetPoint() return "CENTER", nil, "CENTER", 10, 20 end
+function Frame:GetName() return "ShadyDealerOptions" end
+function Frame:GetThumbTexture() return NewFrame("Texture") end
+function Frame:GetValue() return self._v or 0 end
+function Frame:SetValue(v) self._v = v; if self._scripts.OnValueChanged then self._scripts.OnValueChanged(self, v) end end
+function Frame:SetText(t) self._text = t end
+function Frame:SetRotation(r) self._rot = r end
+function Frame:SetPoint(...) self._pt = { ... } end
+function Frame:GetLeft() return 100 end
+function Frame:GetTop() return 500 end
+function Frame:GetText() return self._text end
+function Frame:RegisterEvent(e) self._events = self._events or {}; self._events[e] = true end
+EVENT_FRAMES = {}
+CreateFrame = function(kind, name, parent, template)
+    local f = NewFrame(kind, name, parent)
+    f._template = template
+    if template == "ScrollFrameTemplate" then rawset(f, "ScrollBar", NewFrame("Slider")) end
+    EVENT_FRAMES[#EVENT_FRAMES+1] = f
+    return f
+end
+UIParent = NewFrame("Frame")
+Minimap = NewFrame("Frame", "Minimap")
+function Frame:GetParent() return self._parent end
+function Frame:GetCenter() return 100, 100 end
+GetCursorPosition = function() return 200, 100 end
+function Frame:GetEffectiveScale() return 1 end
+UIErrorsFrame = NewFrame("Frame")
+GameTooltip = NewFrame("GameTooltip")
+GameTooltip_Hide = function() end
+MerchantFrame = NewFrame("Frame")
+StaticPopupDialogs = {}
+StaticPopup_Show = function() end
+
+function FireEvent(event, ...)
+    for _, f in ipairs(EVENT_FRAMES) do
+        if f._events and f._events[event] and f._scripts.OnEvent then f._scripts.OnEvent(f, event, ...) end
+    end
+end
+
+-- timers run at once
+C_Timer = { After = function(_, fn) fn() end, NewTicker = function(_, fn) TICK = fn return {} end }
+
+-- game state
+BAGS = { [5140] = 3, [2928] = 2, [3371] = 1, [6947] = 4, [6949] = 0 }
+LEVEL = 30
+UnitName = function() return "Mainrogue" end
+BANK = {}
+C_Item = {
+    GetItemCount = function(id, bank) return (BAGS[id] or 0) + (bank and BANK[id] or 0) end,
+    GetItemNameByID = function(id) return nil end,
+    GetItemIconByID = function(id) return 1000 + id end,
+    RequestLoadItemDataByID = function() end,
+    GetItemInfoInstant = function(id) return id, "", "", "", 0, 2 end,
+}
+C_AddOns = { GetAddOnMetadata = function() return "1.0.0" end }
+C_CurrencyInfo = { GetCoinTextureString = function(c) return c .. "c" end }
+UnitClass = function() return "Rogue", "ROGUE" end
+UnitLevel = function() return LEVEL end
+UnitFactionGroup = function() return "Horde" end
+UnitIsDeadOrGhost = function() return false end
+IsPlayerSpell = function(id) return id == 1856 or id == 2094 or id == 8681 or id == 8687 end
+InCombatLockdown = function() return false end
+IsLoggedIn = function() return true end
+IsShiftKeyDown = function() return false end
+GetTime = function() return 1000 end
+GetMoney = function() return 500000 end
+FACING = 0
+GetPlayerFacing = function() return FACING end
+GetInventoryItemID = function(_, slot) return 1234 end
+GetInventoryItemTexture = function() return 555 end
+GetWeaponEnchantInfo = function() return true, 120000, 40, 1, false, 0, 0, 0 end
+
+-- map: Orgrimmar 1454, Durotar 1411 on continent 1
+C_Map = {
+    GetBestMapForUnit = function() return 1454 end,
+    GetPlayerMapPosition = function() return { x = 0.5, y = 0.5 } end,
+    GetWorldPosFromMapPos = function(map, pos)
+        local cont = (map == 1454 or map == 1411 or map == 1413) and 1 or 0
+        return cont, { x = map * 10 + pos.x * 1000, y = pos.y * 1000 }
+    end,
+    GetMapInfo = function(map) return { name = "Map" .. map } end,
+    CanSetUserWaypointOnMap = function() return true end,
+    SetUserWaypoint = function(p) WAYPOINT = p end,
+    GetUserWaypointHyperlink = function() return "|Hworldmap|h[pin]|h" end,
+}
+C_SuperTrack = { SetSuperTrackedUserWaypoint = function() end }
+CreateVector2D = function(x, y) return { x = x, y = y } end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m = m, x = x, y = y } end }
+C_TradeSkillUI = {
+    IsTradeSkillReady = function() return true end,
+    CraftRecipe = function(id, n) CRAFTED = { id, n } end,
+    GetRecipeInfo = function() return nil end,
+}
+
+-- merchant sells Flash Powder and Dust of Decay
+MERCHANT = { 5140, 2928, 3371, 9999 }
+GetMerchantNumItems = function() return #MERCHANT end
+GetMerchantItemID = function(i) return MERCHANT[i] end
+GetMerchantItemInfo = function(i) return "x", 1, 25, 1, -1 end
+GetMerchantItemMaxStack = function() return 20 end
+BOUGHT = {}
+BuyMerchantItem = function(i, n) BOUGHT[#BOUGHT+1] = { MERCHANT[i], n or 1 } end
+SlashCmdList = {}
+'''
+
+lua.execute(MOCK)
+# run each file as WoW does: (addonName, addonTable) varargs
+ns = lua.table()
+for f in FILES:
+    src = open(os.path.join(folder, f), encoding="utf-8").read()
+    chunk = lua.eval("function(s, n) return assert(loadstring(s, n)) end")(src, "@" + f)
+    chunk("ShadyDealer", ns)
+
+TEST = r'''
+local SD = ShadyDealer
+FireEvent("ADDON_LOADED", "ShadyDealer")
+FireEvent("PLAYER_LOGIN")
+assert(SD.isRogue, "rogue")
+assert(ShadyDealerBar, "bar made")
+-- minimap button: a named button on the Minimap, as EllesmereUI's collector needs
+local mb = ShadyDealerMinimapButton
+assert(mb and mb._kind == "Button" and mb:GetParent() == Minimap, "minimap button on Minimap")
+assert(mb._w >= 20, "wide enough for EllesmereUI to collect")
+assert(mb:IsShown(), "shown")
+mb._scripts.OnDragStart(mb); mb._scripts.OnUpdate(); mb._scripts.OnDragStop(mb)
+assert(SD.db.minimap.angle == 0, "drag sets angle " .. tostring(SD.db.minimap.angle))
+mb._scripts.OnClick(mb, "LeftButton")
+assert(ShadyDealerOptions and ShadyDealerOptions:IsShown(), "left-click opens window")
+ShadyDealerOptions:Hide()
+SD.db.minimap.hide = true; SD:Changed("settings")
+assert(not mb:IsShown(), "hidden by setting")
+SD.db.minimap.hide = false; SD:Changed("settings")
+assert(mb:IsShown(), "shown again")
+ShadyDealer_OnAddonCompartmentClick(nil, "LeftButton")
+ShadyDealerOptions:Hide()
+
+-- stock
+local inst = SD.BY_KEY.instant
+local rank = SD:BestRank(inst)
+assert(rank.item == 6949, "best instant rank learned: " .. tostring(rank.item))
+assert(SD:Have(inst) == 0, "ignore lower ranks")
+SD.db.ignoreLowerRanks = false
+assert(SD:Have(inst) == 4, "count all ranks")
+SD.db.ignoreLowerRanks = true
+
+local list = SD:ShoppingList()
+assert(list[5140] == 17, "flash powder need " .. tostring(list[5140]))
+-- instant II: 20 short * 3 dust = 60 - 2 in bags = 58; leaded vials 20
+assert(list[2928] == 58, "dust " .. tostring(list[2928]))
+assert(list[3372] == 20, "leaded vials " .. tostring(list[3372]))
+assert(list[3818] == nil, "blinding powder recipe not learned " .. tostring(list[3818]))
+assert(SD:BestRank(SD.BY_KEY.deadly) == nil, "deadly not learned")
+-- with no recipe data at all, guess by level
+local saved = IsPlayerSpell
+IsPlayerSpell = function(id) return id == 1856 or id == 2094 end
+LEVEL = 40
+assert(SD:BestRank(SD.BY_KEY.blinding).item == 5530, "level guess blinding")
+assert(SD:BestRank(SD.BY_KEY.deadly).item == 2893, "level guess deadly II")
+IsPlayerSpell, LEVEL = saved, 30
+
+-- vendors
+local v = SD:FindVendors({ 5140 })
+assert(#v > 0, "found vendors")
+for _, e in ipairs(v) do assert(SD.VENDORS[e.npc][3] ~= "A", "no alliance vendors for horde") end
+SD:GoToBestVendor()
+assert(WAYPOINT, "waypoint set")
+-- the arrow pops up and points at the vendor
+assert(ShadyDealerArrow and ShadyDealerArrow:IsShown(), "arrow shown")
+local t = SD:ArrowTarget()
+assert(t and t.name, "arrow has a target")
+SD:UpdateArrow()
+local rot = ShadyDealerArrow.arrow._rot
+assert(type(rot) == "number", "arrow rotated")
+-- turning the player turns the arrow the other way
+FACING = 1
+SD:UpdateArrow()
+assert(math.abs((rot - 1) - ShadyDealerArrow.arrow._rot) < 1e-9, "arrow follows facing")
+FACING = 0
+assert(ShadyDealerArrow.distance._text:match("yd"), "distance shown: " .. tostring(ShadyDealerArrow.distance._text))
+-- standing on the vendor: arrived, then the window closes itself
+local savedPos = SD.PlayerWorldPos
+SD.PlayerWorldPos = function() return t.cont, t.wx + 2, t.wy end
+SD:UpdateArrow()
+assert(ShadyDealerArrow.distance._text == "You're here", "arrived")
+assert(not ShadyDealerArrow:IsShown(), "closed after arriving")
+SD.PlayerWorldPos = savedPos
+-- other continent
+SD:WaypointForItem(5140)
+SD.PlayerWorldPos = function() return 99, 0, 0 end
+SD:UpdateArrow()
+assert(ShadyDealerArrow.distance._text == "Other continent", "other continent")
+SD.PlayerWorldPos = savedPos
+SlashCmdList.SHADYDEALER("arrow")
+assert(not ShadyDealerArrow:IsShown(), "/sd arrow hides it")
+SD.db.arrow.shown = false
+SD:GoToBestVendor()
+assert(not ShadyDealerArrow:IsShown(), "setting off: no arrow")
+SD.db.arrow.shown = true
+
+-- merchant: total cost under 10g cap buys at once
+SD:OnMerchantShow()
+assert(#BOUGHT >= 2, "bought " .. #BOUGHT)
+
+-- crafting
+SD:Craft(inst)
+assert(CRAFTED == nil, "no reagents -> no craft")
+assert(SD:StepsOpen(), "no reagents -> the step-by-step guide opens")
+SD:CloseSteps()
+BAGS[2928], BAGS[3372] = 9, 2
+SD:Craft(inst)
+assert(CRAFTED == nil and SD:StepsOpen(), "some reagents: guide, not a craft")
+SD:CloseSteps()
+SD:Craft(inst, true)
+assert(CRAFTED and CRAFTED[1] == 8687 and CRAFTED[2] == 2, "crafted 2 instant II (from the guide)")
+
+-- alerts and weapons
+SD:CheckStock()
+SD:CheckWeapons()
+TICK()
+
+-- options in stand-alone mode (no EllesmereUI)
+SlashCmdList.SHADYDEALER("")
+assert(ShadyDealerOptions and ShadyDealerOptions:IsShown(), "window shown")
+for _, mod in ipairs({ {"Supplies", "Stock"}, {"Supplies", "Poisons"}, {"Vendors", "Nearest Vendor"},
+                       {"Vendors", "Auto Buy"}, {"Settings", "Alerts"}, {"Settings", "Tracker Bar"} }) do
+    SD:OpenOptions(mod[1], mod[2])
+end
+-- the window is ShadyDealer's own; /shady again closes it
+assert(EllesmereUI == nil)
+SlashCmdList.SHADYDEALER("")
+assert(not ShadyDealerOptions:IsShown(), "second /shady closes")
+SlashCmdList.SHADYDEALER("")
+assert(ShadyDealerOptions:IsShown(), "third /shady opens")
+-- with EllesmereUI present, still our window, with its accent color
+EllesmereUI = { GetAccentColor = function() return 0.1, 0.8, 0.6 end }
+ShadyDealerOptions:Hide()
+SD:OpenOptions("Supplies", "Poisons")
+assert(ShadyDealerOptions:IsShown(), "own window with EUI loaded")
+local r = SD.Style.Accent()
+assert(r == 0.1, "uses EUI accent")
+EllesmereUI = nil
+SlashCmdList.SHADYDEALER("list")
+SlashCmdList.SHADYDEALER("vendor")
+SlashCmdList.SHADYDEALER("bar")
+SlashCmdList.SHADYDEALER("bar")
+SD:ResetSettings()
+-- open items (Dec 12): bar grid, highest rank, EllesmereUI poison reminder
+SD:LayoutHUD()
+local hud = SD.db.hud
+assert(hud.columns == 3, "3 icons per row by default")
+assert(ShadyDealerBar._w == 3 * (hud.iconSize + hud.spacing) + hud.spacing, "bar is 3 icons wide: " .. ShadyDealerBar._w)
+assert((ShadyDealerBar._h - hud.spacing) % (hud.iconSize + hud.spacing) == 0, "whole rows")
+assert(ShadyDealerBar._h > hud.iconSize + 2 * hud.spacing, "more icons flow down into a second row")
+assert(hud.point == "TOPLEFT" and hud.x == 100 and hud.y == 500, "saved by its top-left corner")
+hud.columns = 12; SD:LayoutHUD()
+assert(ShadyDealerBar._h == hud.iconSize + 2 * hud.spacing, "one row when it all fits")
+hud.columns = 3; SD:LayoutHUD()
+-- poison buttons apply the highest rank you carry
+local savedBags = {}
+for k, v in pairs(BAGS) do savedBags[k] = v end
+for _, r in ipairs(SD.BY_KEY.instant.ranks) do BAGS[r.item] = nil end
+BAGS[SD.BY_KEY.instant.ranks[1].item] = 3
+SD:LayoutHUD()
+assert(SD:ApplyItem(SD.BY_KEY.instant) == SD.BY_KEY.instant.ranks[1].item, "apply the rank you carry")
+assert(ShadyDealerPoison_instant:GetAttribute("macrotext1"):find("item:" .. SD.BY_KEY.instant.ranks[1].item), "macro uses it")
+for k in pairs(BAGS) do BAGS[k] = nil end
+for k, v in pairs(savedBags) do BAGS[k] = v end
+-- recipes seen in the Poisons window are remembered, and crafting uses the highest
+local deadly = SD.BY_KEY.deadly
+assert(SD:BestRank(deadly) == nil, "deadly unknown before the scan")
+local savedInfo = C_TradeSkillUI.GetRecipeInfo
+C_TradeSkillUI.GetRecipeInfo = function(id)
+    if id == deadly.ranks[1].recipe or id == deadly.ranks[2].recipe then return { learned = true } end
+    return nil
+end
+SD:ScanRecipes()
+C_TradeSkillUI.GetRecipeInfo = savedInfo
+assert(SD:BestRank(deadly) == deadly.ranks[2], "highest learned rank remembered after the window closes")
+local crafted
+local savedCraft = C_TradeSkillUI.CraftRecipe
+C_TradeSkillUI.CraftRecipe = function(recipe, n) crafted = recipe end
+for reagent, per in pairs(deadly.ranks[2].reagents) do BAGS[reagent] = per * 5 end
+SD:Craft(deadly, true)
+assert(crafted == deadly.ranks[2].recipe, "crafts the highest rank: " .. tostring(crafted))
+C_TradeSkillUI.CraftRecipe = savedCraft
+for k in pairs(BAGS) do BAGS[k] = nil end
+for k, v in pairs(savedBags) do BAGS[k] = v end
+wipe(SD.db.learned)
+-- weapon alerts start off when EllesmereUI's buff reminders cover poisons
+assert(SD:WeaponAlert("alertMissingPoison") == true, "on without EllesmereUI reminders")
+local savedEUI = EllesmereUI
+EllesmereUI = EllesmereUI or {}
+local abr = { svName = "EllesmereUIAuraBuffRemindersDB", profile = { forever = { weaponImbue = true }, display = {} } }
+EllesmereUI.Lite = { _dbRegistry = { abr } }
+C_AddOns.IsAddOnLoaded = function(name) return name == "EllesmereUIAuraBuffReminders" end
+assert(SD:WeaponAlert("alertMissingPoison") == false and SD:WeaponAlert("alertExpiring") == false, "off when EllesmereUI reminds")
+SD.db.alertExpiring = true
+assert(SD:WeaponAlert("alertExpiring") == true, "your own choice wins")
+SD.db.alertExpiring = nil
+abr.profile.display.remindersEnabled = false
+assert(SD:WeaponAlert("alertMissingPoison") == true, "on when EllesmereUI reminders are off")
+abr.profile.display.remindersEnabled = nil; abr.profile.forever.weaponImbue = false
+assert(SD:WeaponAlert("alertMissingPoison") == true, "on when EllesmereUI's poison reminder is off")
+EllesmereUI = savedEUI
+C_AddOns.IsAddOnLoaded = nil
+-- old saved settings: the plain "on" weapon alerts become automatic
+ShadyDealerDB.schema = nil; ShadyDealerDB.alertMissingPoison = true; ShadyDealerDB.alertExpiring = false
+SD:InitDB()
+assert(SD.db.alertMissingPoison == nil and SD.db.alertExpiring == false and SD.db.schema == 4, "settings upgrade")
+
+-- Dec 12 round 2: bar menu with the MH/OH switch, Blinding Powder at the Auction House
+local blind = SD.BY_KEY.blinding
+local hud = SD.db.hud
+assert(hud.showWeapons == nil and SD:ShowWeaponIcons() == true, "MH/OH icons shown without EllesmereUI reminders")
+local savedEUI2 = EllesmereUI
+EllesmereUI = EllesmereUI or {}
+EllesmereUI.Lite = { _dbRegistry = { { svName = "EllesmereUIAuraBuffRemindersDB", profile = { forever = { weaponImbue = true }, display = {} } } } }
+C_AddOns.IsAddOnLoaded = function(name) return name == "EllesmereUIAuraBuffReminders" end
+assert(SD:ShowWeaponIcons() == false, "MH/OH icons off by default when EllesmereUI reminds")
+-- the bar's right-click menu
+local menuItems = {}
+MenuUtil = { CreateContextMenu = function(owner, gen)
+    local root = {
+        CreateTitle = function() end,
+        CreateCheckbox = function(_, text, isSel, setSel) menuItems[text] = { isSel = isSel, set = setSel } end,
+        CreateButton = function() end,
+    }
+    gen(owner, root)
+end }
+SD:OpenBarMenu(ShadyDealerBar)
+local mh = menuItems["Main and off hand poisons"]
+assert(mh and mh.isSel() == false, "menu shows MH/OH off")
+mh.set()
+assert(hud.showWeapons == true and SD:ShowWeaponIcons() == true, "menu switches MH/OH on and it sticks")
+mh.set()
+assert(SD:ShowWeaponIcons() == false, "and off again")
+assert(menuItems["Blinding Powder"] and menuItems["Blinding Powder"].isSel() == true, "Blinding Powder in the menu, on")
+EllesmereUI = savedEUI2
+C_AddOns.IsAddOnLoaded = nil
+MenuUtil = nil
+hud.showWeapons = nil
+-- Blinding Powder shows on the bar even before it's learned
+assert(SD:Available(blind) == false, "blinding recipe not learned here")
+SD:LayoutHUD()
+assert(SD:Target(blind) == 10, "blinding target")
+-- at the Auction House: open the Fadeleaf buy page with the amount filled in
+local selected, qtySet
+local buyFrame = CreateFrame("Frame")
+buyFrame:Hide()
+buyFrame.BuyDisplay = { SetQuantitySelected = function(_, n) qtySet = n end, GetQuantitySelected = function() return qtySet end }
+AuctionHouseFrame = CreateFrame("Frame")
+AuctionHouseFrame.CommoditiesBuyFrame = buyFrame
+function AuctionHouseFrame:SelectBrowseResult(r) selected = r.itemKey.itemID; buyFrame:Show() end
+C_AuctionHouse = { MakeItemKey = function(id) return { itemID = id } end, GetNumCommoditySearchResults = function() return 3 end }
+assert(SD:IsAuctionHouseOpen(), "auction house open")
+local savedBags2 = {}
+for k, v in pairs(BAGS) do savedBags2[k] = v end
+BAGS[5530], BAGS[3818] = 2, 1
+-- want 10, have 2: 8 more = 3 crafts (makes 9, 1 extra), 1 Fadeleaf in bags -> buy 2
+assert(SD:ReagentsToBuy(blind)[3818] == 2, "fadeleaf to buy: " .. tostring(SD:ReagentsToBuy(blind)[3818]))
+SD:ShopForEntry(blind)
+assert(selected == 3818, "opened Fadeleaf: " .. tostring(selected))
+assert(qtySet == 2, "amount filled in: " .. tostring(qtySet))
+-- enough already: nothing opened
+selected, qtySet = nil, nil
+BAGS[5530] = 10
+SD:ShopForEntry(blind)
+assert(selected == nil, "nothing to buy when stocked")
+-- old window without the modern buy page: search by name instead
+BAGS[5530] = 0
+local searched
+AuctionHouseFrame.CommoditiesBuyFrame = false
+AuctionHouseFrame.SearchBar = { SetSearchText = function(_, t) searched = t end, StartSearch = function() end }
+SD:ShopForEntry(blind)
+assert(searched == SD:ItemName(3818), "searched by name: " .. tostring(searched))
+AuctionHouseFrame:Hide()
+assert(not SD:IsAuctionHouseOpen(), "closed")
+AuctionHouseFrame, C_AuctionHouse = nil, nil
+for k in pairs(BAGS) do BAGS[k] = nil end
+for k, v in pairs(savedBags2) do BAGS[k] = v end
+-- settings upgrade to version 3
+ShadyDealerDB.schema = 2; ShadyDealerDB.hud.showWeapons = true
+SD:InitDB()
+assert(SD.db.hud.showWeapons == nil and SD.db.schema == 4, "MH/OH setting upgrade")
+-- Dec 12 round 3: type a number into a slider's box
+do
+    local W = SD.Style.Widgets
+    local val = 10
+    local cfg = { type = "slider", text = "Test", min = 0, max = 100, step = 1, typeMax = 1000,
+        getValue = function() return val end, setValue = function(v) val = v end }
+    W:DualRow(CreateFrame("Frame"), 0, cfg, {})
+    local box = cfg._box
+    assert(box and box:GetText() == "10", "box shows the value")
+    box:SetText("42"); box._scripts.OnEditFocusLost(box)
+    assert(val == 42 and cfg._slider:GetValue() == 42, "typed 42 sets it and moves the slider")
+    box:SetText("500"); box._scripts.OnEditFocusLost(box)
+    assert(val == 500 and box:GetText() == "500", "typed past the slider's end (up to typeMax)")
+    assert(cfg._slider:GetValue() == 100, "slider sits at its end")
+    box:SetText("99999"); box._scripts.OnEditFocusLost(box)
+    assert(val == 1000, "clamped to typeMax: " .. val)
+    box:SetText(""); box._scripts.OnEditFocusLost(box)
+    assert(val == 1000 and box:GetText() == "1000", "empty box puts the value back")
+    box:SetText("7"); box._scripts.OnEscapePressed(box)
+    assert(val == 1000, "Escape cancels")
+    cfg._slider:SetValue(30)
+    assert(val == 30 and box:GetText() == "30", "slider still works")
+    local v2 = 50
+    local cfg2 = { type = "slider", text = "Scale", min = 50, max = 200, step = 5,
+        getValue = function() return v2 end, setValue = function(v) v2 = v end }
+    W:DualRow(CreateFrame("Frame"), 0, cfg2, {})
+    cfg2._box:SetText("333"); cfg2._box._scripts.OnEditFocusLost(cfg2._box)
+    assert(v2 == 200, "no typeMax: clamped to the slider's end")
+    cfg2._box:SetText("12"); cfg2._box._scripts.OnEditFocusLost(cfg2._box)
+    assert(v2 == 50, "clamped to the minimum")
+    cfg2._box:SetText("103"); cfg2._box._scripts.OnEditFocusLost(cfg2._box)
+    assert(v2 == 105, "rounded to the step: " .. v2)
+    cfg2._box._scripts.OnEditFocusGained(cfg2._box)
+    assert(SD.Style.typing == true, "typing flag while focused")
+    cfg2._box._scripts.OnEditFocusLost(cfg2._box)
+    assert(SD.Style.typing == false, "cleared after")
+end
+-- Dec 12 round 4: the step-by-step guide
+do
+    local inst = SD.BY_KEY.instant
+    local savedBags3 = {}
+    for k, v in pairs(BAGS) do savedBags3[k] = v end
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    SD.db.targets.instant = 20
+    -- no instant poison, no reagents: buy at a vendor, then make 20
+    local steps = SD:PlanSteps({ inst })
+    assert(steps[1].kind == "vendor" and steps[1].place and steps[1].place.name, "step 1: a vendor")
+    local rank = SD:BestRank(inst)
+    for reagent, per in pairs(rank.reagents) do
+        local got = 0
+        for _, st in ipairs(steps) do if st.items and st.items[reagent] then got = got + st.items[reagent] end end
+        assert(got == per * 20, "buys all the reagents: " .. reagent .. " " .. got)
+    end
+    assert(steps[#steps].kind == "craft" and steps[#steps].count == 20, "last step: make 20")
+    -- open it from a craft click
+    SD:Craft(inst)
+    assert(SD:StepsOpen() and ShadyDealerSteps:IsShown(), "guide window open")
+    assert(ShadyDealerSteps.title:GetText():find("Restock"), "titled")
+    assert(ShadyDealerSteps.arrow:IsShown(), "arrow for a vendor step")
+    SD:UpdateStepArrow()
+    assert(ShadyDealerSteps.distance:GetText():find("yd"), "distance shown: " .. tostring(ShadyDealerSteps.distance:GetText()))
+    assert(WAYPOINT, "vendor marked on the map")
+    -- buying the reagents ticks the vendor step off and leaves the craft step
+    for reagent, per in pairs(rank.reagents) do BAGS[reagent] = per * 20 end
+    SD:Changed("bags")
+    local now, done = SD:CurrentSteps()
+    assert(#done >= 1 and now[1].kind == "craft", "vendor step done, now craft")
+    assert(not ShadyDealerSteps.arrow:IsShown() and ShadyDealerSteps.icon:IsShown(), "item icon on the craft step")
+    CRAFTED = nil
+    SD:DoStep(now[1])
+    assert(CRAFTED and CRAFTED[2] == 20, "craft step makes 20")
+    -- made them: done
+    BAGS[rank.item] = 20
+    SD:Changed("bags")
+    now = SD:CurrentSteps()
+    assert(now[1].kind == "done", "all set")
+    SD:DoStep(now[1])
+    assert(not SD:StepsOpen(), "close")
+    -- Blinding Powder not learned, no Fadeleaf: Auction House step to the nearest auctioneer, then learn
+    local blind = SD.BY_KEY.blinding
+    steps = SD:PlanSteps({ blind })
+    -- not learned: the trainer first, then the Auction House, then making it
+    assert(steps[1].kind == "learn" and steps[1].place and SD.VENDORS[steps[1].place.npc][2] == "Rogue Trainer", "learn at the nearest rogue trainer")
+    table.remove(steps, 1)
+    assert(steps[1].kind == "auction" and steps[1].items[3818] == 4, "auction step: 4 Fadeleaf for 10 powder (12 made)")
+    assert(steps[1].place and steps[1].place.name:find("Auctioneer"), "nearest auctioneer: " .. tostring(steps[1].place and steps[1].place.name))
+    assert(SD.VENDORS[steps[1].place.npc][3] ~= "A", "a Horde or neutral auctioneer")
+    assert(steps[2].kind == "craft", "then make it")
+    -- at the Auction House the step's button fills in the amount
+    local sel, q
+    local bf = CreateFrame("Frame"); bf:Hide()
+    bf.BuyDisplay = { SetQuantitySelected = function(_, n) q = n end, GetQuantitySelected = function() return q end }
+    AuctionHouseFrame = CreateFrame("Frame"); AuctionHouseFrame.CommoditiesBuyFrame = bf
+    function AuctionHouseFrame:SelectBrowseResult(r) sel = r.itemKey.itemID; bf:Show() end
+    C_AuctionHouse = { MakeItemKey = function(id) return { itemID = id } end, GetNumCommoditySearchResults = function() return 1 end }
+    SD:DoStep(steps[1])
+    assert(sel == 3818 and q == 4, "auction step fills in 4 Fadeleaf")
+    AuctionHouseFrame, C_AuctionHouse = nil, nil
+    -- everything at once
+    SlashCmdList.SHADYDEALER("steps")
+    assert(SD:StepsOpen() and ShadyDealerSteps.title:GetText() == "Restock everything", "/sd steps")
+    SlashCmdList.SHADYDEALER("steps")
+    assert(not SD:StepsOpen(), "/sd steps again closes it")
+    -- switched off: a craft click just reports, no guide
+    SD.db.steps.enabled = false
+    SD:Craft(inst)
+    assert(not SD:StepsOpen(), "guide off")
+    SD.db.steps.enabled = true
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    for k, v in pairs(savedBags3) do BAGS[k] = v end
+end
+-- Dec 13: the Restock strip on top of the bar
+do
+    local savedBags4 = {}
+    for k, v in pairs(BAGS) do savedBags4[k] = v end
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    SD.db.hud.locked = false
+    SD:LayoutHUD()
+    assert(ShadyDealerRestock:IsShown(), "restock strip shown")
+    local n = #SD:RestockEntries()
+    assert(n > 0 and ShadyDealerRestock.label:GetText() == ("Restock (%d)"):format(n), "counts what's short: " .. tostring(ShadyDealerRestock.label:GetText()))
+    for _, e in ipairs(SD:RestockEntries()) do assert(e.kind ~= "carry", "no carry-only items") end
+    ShadyDealerRestock._scripts.OnClick(ShadyDealerRestock, "LeftButton")
+    assert(SD:StepsOpen() and ShadyDealerSteps.title:GetText() == "Restock everything", "click opens the guide for everything")
+    ShadyDealerRestock._scripts.OnClick(ShadyDealerRestock, "LeftButton")
+    assert(not SD:StepsOpen(), "click again closes it")
+    SD.db.hud.locked = true; SD:LayoutHUD()
+    assert(ShadyDealerRestock:IsShown() and ShadyDealerRestock._pt[2] == ShadyDealerBar, "locked: sits right on the bar")
+    SD.db.hud.locked = false
+    SD.db.hud.showRestock = false; SD:LayoutHUD()
+    assert(not ShadyDealerRestock:IsShown(), "switched off")
+    SD.db.hud.showRestock = true; SD:LayoutHUD()
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    for k, v in pairs(savedBags4) do BAGS[k] = v end
+end
+-- Dec 13: the vendor button sits between the supplies and the poisons
+do
+    SD.db.hud.showShop = true
+    SD:LayoutHUD()
+    local o = SD:BarOrder()
+    local shopAt, firstPoison, lastSupply
+    for i, k in ipairs(o) do
+        if k == "shop" then shopAt = i
+        elseif SD.BY_KEY[k] and SD.BY_KEY[k].isPoison then firstPoison = firstPoison or i
+        elseif SD.BY_KEY[k] then lastSupply = i end
+    end
+    assert(shopAt and firstPoison and shopAt == firstPoison - 1, "shop right before the poisons: " .. table.concat(o, ","))
+    assert(not lastSupply or lastSupply < shopAt, "after the supplies")
+    for i = firstPoison, #o do assert(SD.BY_KEY[o[i]].isPoison, "poisons together at the end: " .. table.concat(o, ",")) end
+    SD.db.hud.showShop = false; SD:LayoutHUD()
+    for _, k in ipairs(SD:BarOrder()) do assert(k ~= "shop", "vendor button off") end
+    SD.db.hud.showShop = true; SD:LayoutHUD()
+end
+-- Dec 13: Blinding Powder makes 3 per Fadeleaf; never more than 2 extra
+do
+    local blind = SD.BY_KEY.blinding
+    local rank = blind.ranks[1]
+    assert(rank.makes == 3, "recipe makes 3")
+    for short = 1, 30 do
+        local crafts = SD:CraftsFor(rank, short)
+        local extra = crafts * 3 - short
+        assert(extra >= 0 and extra <= 2, "at most 2 extra for " .. short .. ": " .. extra)
+    end
+    assert(SD:CraftsFor(rank, 6) == 2 and SD:CraftsFor(rank, 7) == 3 and SD:CraftsFor(rank, 0) == 0, "whole crafts")
+    -- crafting asks the game for crafts, not powders
+    local savedBags5 = {}
+    for k, v in pairs(BAGS) do savedBags5[k] = v end
+    local savedLearned = SD.db.learned[rank.recipe]
+    SD.db.learned[rank.recipe] = true
+    SD.db.targets.blinding = 10
+    BAGS[5530], BAGS[3818] = 4, 10            -- 6 short -> 2 crafts, 6 made, 0 extra
+    CRAFTED = nil
+    SD:Craft(blind)
+    assert(CRAFTED and CRAFTED[1] == 6510 and CRAFTED[2] == 2, "2 crafts for 6 powder: " .. tostring(CRAFTED and CRAFTED[2]))
+    BAGS[5530] = 3                            -- 7 short -> 3 crafts, 9 made, 2 extra
+    CRAFTED = nil
+    SD:Craft(blind)
+    assert(CRAFTED and CRAFTED[2] == 3, "3 crafts for 7 powder")
+    -- shopping list and guide count Fadeleaf by crafts
+    BAGS[3818] = nil
+    assert(SD:ShoppingList()[3818] == 3, "shopping list: 3 Fadeleaf for 7 powder: " .. tostring(SD:ShoppingList()[3818]))
+    local steps = SD:PlanSteps({ blind })
+    assert(steps[1].kind == "auction" and steps[1].items[3818] == 3, "guide buys 3 Fadeleaf for 7 powder")
+    local l1 = SD:DescribeStep(steps[2])
+    assert(l1 == "Make 9 Blinding Powder (3 crafts)", "craft step says what it makes: " .. tostring(l1))
+    SD.db.learned[rank.recipe] = savedLearned
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    for k, v in pairs(savedBags5) do BAGS[k] = v end
+end
+-- Dec 13: compact bar; old default sizes move to the new defaults, custom ones stay
+do
+    ShadyDealerDB.schema = 3; ShadyDealerDB.hud.iconSize = 34; ShadyDealerDB.hud.spacing = 4
+    SD:InitDB()
+    assert(SD.db.hud.iconSize == 30 and SD.db.hud.spacing == 2 and SD.db.schema == 4, "old default size -> compact")
+    ShadyDealerDB.schema = 3; ShadyDealerDB.hud.iconSize = 40
+    SD:InitDB()
+    assert(SD.db.hud.iconSize == 40, "a size you picked stays")
+    SD.db.hud.iconSize = 30
+    SD:OpenSteps(SD:AllEntries(), "Restock everything")
+    assert(ShadyDealerSteps:GetWidth() == 340, "compact steps window")
+    SD:CloseSteps()
+end
+-- Dec 13: Shortest Path Forever routes the arrow when it's installed
+do
+    local calls, cur, shownArg = {}, nil, nil
+    local v = SD:FindVendors({ 5140 })[1]
+    assert(v, "a vendor")
+    ShortestPathForever = { API = {
+        Navigate = function(owner, map, x, y, title) calls[#calls + 1] = { owner, map, x, y, title }; cur = 1; return true end,
+        SetArrowShown = function(owner, shown) shownArg = shown; return true end,
+        CurrentStop = function(owner) return owner == "ShadyDealer" and cur or nil end,
+        Cancel = function(owner) cur = nil; calls.cancelled = true; return true end,
+        Journey = function() return { owner = "ShadyDealer", secondsLeft = 125, legs = { { text = "Fly to Crossroads" } } } end,
+        Guidance = function() return { owner = "ShadyDealer", point = { map = v.map, x = 0.10, y = 0.10 }, index = 1, leg = 1 } end,
+    } }
+    C_AddOns.IsAddOnLoaded = function(name) return name == "ShortestPathForever" end
+    SD:SetWaypoint(v)
+    assert(#calls == 1 and calls[1][1] == "ShadyDealer" and calls[1][2] == v.map and math.abs(calls[1][3] - v.x / 100) < 1e-9, "vendor handed to Shortest Path")
+    assert(shownArg == false, "its own arrow hidden while ours is up")
+    assert(ShadyDealerArrow:IsShown(), "our arrow shown")
+    SD:UpdateArrow()
+    assert(ShadyDealerArrow.where:GetText() == "Fly to Crossroads", "shows the route's step: " .. tostring(ShadyDealerArrow.where:GetText()))
+    assert(ShadyDealerArrow.distance:GetText() == "~2 min", "time left: " .. tostring(ShadyDealerArrow.distance:GetText()))
+    local bend = SD:RouteGuide()
+    assert(bend and math.abs(bend.x - 10) < 1e-9, "arrow aims at the next bend")
+    SD:HideArrow()
+    assert(calls.cancelled and shownArg == true and not SD:Routing(), "closing the arrow ends the route and gives its arrow back")
+    -- the step-by-step guide follows it too
+    local savedBags6 = {}
+    for k, x in pairs(BAGS) do savedBags6[k] = x end
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    calls = {}
+    SD:OpenSteps({ SD.BY_KEY.instant })
+    assert(#calls >= 1 and SD:Routing(), "guide's vendor step routed")
+    SD:UpdateStepArrow()
+    assert(ShadyDealerSteps.line2:GetText() == "Next: Fly to Crossroads", "guide shows the step: " .. tostring(ShadyDealerSteps.line2:GetText()))
+    SD:CloseSteps()
+    assert(not SD:Routing(), "closing the guide ends the route")
+    -- Shortest Path ends or replaces the route: fall back to the straight arrow
+    SD:SetWaypoint(v); cur = nil
+    SD:UpdateArrow()
+    assert(not SD:Routing() and ShadyDealerArrow.where:GetText() ~= "Fly to Crossroads", "route gone: straight arrow")
+    SD:HideArrow()
+    -- setting off: no hand-off
+    SD.db.useShortestPath = false; calls = {}
+    SD:SetWaypoint(v)
+    assert(#calls == 0, "setting off")
+    SD.db.useShortestPath = true
+    SD:HideArrow()
+    ShortestPathForever = nil
+    C_AddOns.IsAddOnLoaded = nil
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    for k, x in pairs(savedBags6) do BAGS[k] = x end
+end
+-- Dec 13: flight-sync warning and the route's legs in the guide
+do
+    local cur
+    local v = SD:FindVendors({ 5140 })[1]
+    ShortestPathForever = { API = {
+        Navigate = function() cur = 1; return true end,
+        SetArrowShown = function() return true end,
+        CurrentStop = function(owner) return owner == "ShadyDealer" and cur or nil end,
+        Cancel = function() cur = nil; return true end,
+        Journey = function() return { owner = "ShadyDealer", secondsLeft = 300, legs = {
+            { mode = "walk", text = "Walk to Orgrimmar flight master", seconds = 40 },
+            { mode = "flight", text = "Fly to Crossroads", seconds = 200 },
+            { mode = "walk", text = "Walk to " .. v.name, seconds = 60 } } } end,
+        Guidance = function() return { owner = "ShadyDealer", point = { map = v.map, x = 0.10, y = 0.10 } } end,
+    } }
+    C_AddOns.IsAddOnLoaded = function(name) return name == "ShortestPathForever" end
+    assert(SD.TAXI_CONTINENT and next(SD.TAXI_CONTINENT), "flight point table loaded")
+    -- no flight points known: warned once
+    ShortestPathForeverCharDB = { taxi = {} }
+    SD:SetWaypoint(v, true)
+    -- (the earlier Shortest Path test already started a route with nothing synced)
+    local function Said()
+        local c = 0
+        for i = 1, #PRINTS do if PRINTS[i]:find("No flight points synced in Map1414", 1, true) then c = c + 1 end end
+        return c
+    end
+    assert(Said() == 1, "warned about unsynced flight points (Kalimdor)")
+    SD:StopRoute(); SD:SetWaypoint(v, true)
+    assert(Said() == 1, "only once per session")
+    SD:StopRoute()
+    -- a known flight point on each continent: no warning
+    local known = {}
+    for id, c in pairs(SD.TAXI_CONTINENT) do if not known[c] then known[c] = id end end
+    ShortestPathForeverCharDB = { taxi = { [known[0]] = true, [known[1]] = true } }
+    assert(SD:FlightSyncWarning(v) == nil, "synced: no warning")
+    ShortestPathForeverCharDB = { taxi = {} }
+    -- the guide lists the legs under the step under way
+    local savedBags7 = {}
+    for k, x in pairs(BAGS) do savedBags7[k] = x end
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    SD:OpenSteps({ SD.BY_KEY.instant })
+    SD:UpdateStepArrow()
+    local texts = {}
+    for _, row in ipairs(ShadyDealerSteps.rows) do if row:IsShown() then texts[#texts + 1] = row.text:GetText() end end
+    local all = table.concat(texts, "|")
+    assert(all:find("Fly to Crossroads", 1, true), "flight leg listed: " .. all)
+    assert(all:find("Walk to Orgrimmar flight master", 1, true), "walk to the flight master listed")
+    assert(all:find("Sync flights", 1, true), "sync warning listed")
+    SD:CloseSteps()
+    ShortestPathForever, ShortestPathForeverCharDB, C_AddOns.IsAddOnLoaded = nil, nil, nil
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    for k, x in pairs(savedBags7) do BAGS[k] = x end
+end
+-- Dec 13: bank, alts, Restocker, prices, dungeon check, new ranks, /sd status
+do
+    local savedBags8 = {}
+    for k, x in pairs(BAGS) do savedBags8[k] = x end
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    local inst, blind = SD.BY_KEY.instant, SD.BY_KEY.blinding
+    local rank = SD:BestRank(inst)
+    SD.db.targets.instant = 20
+    -- bank: reagents in the bank make a bank step and come off the shopping list
+    local reagent = next(rank.reagents)
+    BANK[reagent] = 5
+    assert(SD:BankCount(reagent) == 5, "bank count")
+    local list = SD:ShoppingList()
+    assert(list[reagent] == rank.reagents[reagent] * 20 - 5, "bank counts toward the shopping list")
+    local steps = SD:PlanSteps({ inst })
+    local bankStep
+    for _, st in ipairs(steps) do if st.kind == "bank" then bankStep = st end end
+    assert(bankStep and bankStep.items[reagent] == 5 and bankStep.place, "bank step at the nearest banker")
+    assert(SD.VENDORS[bankStep.place.npc][2] == "Banker", "a banker")
+    SD.db.useBank = false
+    assert(SD:BankCount(reagent) == 0, "bank switch off")
+    SD.db.useBank = true
+    BANK[reagent] = nil
+    -- alts from Syndicator
+    Syndicator = { API = { GetInventoryInfoByItemID = function(id) return { characters = {
+        { character = "Bankalt", bags = 30, bank = 10, mail = 0 }, { character = UnitName("player"), bags = 3 } } } end } }
+    C_AddOns.IsAddOnLoaded = function(n) return n == "Syndicator" end
+    assert(SD:AltText(reagent) == "Bankalt 40", "alts: " .. tostring(SD:AltText(reagent)))
+    local _, _, l3 = SD:DescribeStep({ kind = "vendor", place = SD:FindVendors({ reagent })[1], items = { [reagent] = 4 } })
+    assert(l3:find("Bankalt 40"), "guide mentions the alt: " .. l3)
+    Syndicator = nil
+    -- Restocker: buy only what it won't
+    RestockerSettings = { currentProfile = "default", profiles = { default = { { itemID = 5140, amount = 12, itemName = "Flash Powder" } } } }
+    C_AddOns.IsAddOnLoaded = function(n) return n == "Restocker" end
+    assert(SD:RestockerWillBuy(5140) == 12, "Restocker tops up to 12")
+    assert(#SD:RestockerOverlap() >= 1, "overlap found")
+    RestockerSettings = nil
+    -- prices: learned vendor price, Auctionator's Auction House price, cheaper source
+    SD.db.prices[reagent] = 100
+    Auctionator = { API = { v1 = {
+        GetAuctionPriceByItemID = function(_, id) return id == reagent and 60 or nil end,
+        GetVendorPriceByItemID = function() return nil end } } }
+    C_AddOns.IsAddOnLoaded = function(n) return n == "Auctionator" end
+    assert(SD:CheaperAtAuction(reagent), "cheaper at the Auction House")
+    steps = SD:PlanSteps({ inst })
+    local ah
+    for _, st in ipairs(steps) do if st.kind == "auction" then ah = st end end
+    assert(ah and ah.items[reagent], "cheaper reagent moved to the Auction House step")
+    local cost = SD:CostOf(ah.items, true)
+    assert(cost == 60 * ah.items[reagent], "Auction House cost")
+    SD.db.preferCheaper = false
+    assert(not SD:CheaperAtAuction(reagent), "switch off")
+    SD.db.preferCheaper = true
+    -- the guide shows the total and warns when the gold isn't there
+    local savedMoney = GetMoney
+    GetMoney = function() return 5 end
+    SD:OpenSteps({ inst })
+    assert(ShadyDealerSteps.hint:GetText():find("Not enough gold"), "not enough gold: " .. ShadyDealerSteps.hint:GetText())
+    GetMoney = function() return 10000000 end
+    SD:RenderSteps()
+    assert(ShadyDealerSteps.hint:GetText():find("in all"), "total shown: " .. ShadyDealerSteps.hint:GetText())
+    SD:CloseSteps()
+    GetMoney = savedMoney
+    Auctionator = nil
+    SD.db.prices[reagent] = nil
+    C_AddOns.IsAddOnLoaded = nil
+    -- dungeon check
+    local before = #PRINTS
+    SD.db.alertChat = true
+    SD:CheckBeforeDungeon("Entering a dungeon")
+    local said = false
+    for i = before + 1, #PRINTS do if PRINTS[i]:find("Entering a dungeon: low on") then said = true end end
+    assert(said, "dungeon check")
+    -- new ranks: learned rank 1 only, level 60: the best trainable rank is offered and learned first
+    local savedLearned = {}
+    for k, x in pairs(SD.db.learned) do savedLearned[k] = x end
+    for k in pairs(SD.db.learned) do SD.db.learned[k] = nil end
+    SD.db.learned[inst.ranks[1].recipe] = true
+    local savedLevel = UnitLevel
+    UnitLevel = function() return 60 end
+    local up = SD:TrainableRanks()
+    local found
+    for _, t in ipairs(up) do if t.entry == inst then found = t end end
+    assert(found and found.rank == inst.ranks[#inst.ranks], "best trainable rank")
+    steps = SD:PlanSteps({ inst })
+    assert(steps[1].kind == "learn" and steps[1].rank == found.rank and steps[1].place, "learn the new rank first, at a trainer")
+    SD.db.lastRankAlert = nil
+    before = #PRINTS
+    SD:CheckNewRanks()
+    said = false
+    for i = before + 1, #PRINTS do if PRINTS[i]:find("trainer can teach you") then said = true end end
+    assert(said, "new rank alert")
+    UnitLevel = savedLevel
+    for k in pairs(SD.db.learned) do SD.db.learned[k] = nil end
+    for k, x in pairs(savedLearned) do SD.db.learned[k] = x end
+    -- /sd status
+    before = #PRINTS
+    SlashCmdList.SHADYDEALER("status")
+    assert(#PRINTS - before >= 8, "status lines")
+    for k in pairs(BAGS) do BAGS[k] = nil end
+    for k, x in pairs(savedBags8) do BAGS[k] = x end
+end
+return table.concat(PRINTS, "\n")
+'''
+out = lua.execute(TEST)
+print(out)
+print("SMOKE OK")

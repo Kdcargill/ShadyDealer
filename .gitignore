@@ -1,0 +1,8 @@
+# local notes and working files
+CLAUDE.md
+__pycache__/
+*.pyc
+*.json
+tools/icon_source.*
+.release/
+tools/draw_icons.py

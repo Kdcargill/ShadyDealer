@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-12-13
+First public release.
+
+### Added
+- Stock tracking for Flash Powder, Blinding Powder, Thistle Tea and every poison against targets you set, counting your best rank.
+- Warnings for low supplies, unpoisoned weapons and poisons wearing off (off by default when EllesmereUI's reminders cover them).
+- Nearest-vendor finder with an arrow, map waypoint and optional TomTom waypoint, and automatic buying at the vendor with a spending limit.
+- Tracker bar with poison timers, counts, a Restock strip, a vendor button and a right-click menu.
+- Step-by-step restock guide: trainer, bank, vendors, Auction House, then crafting, with an arrow and a button for each step.
+- Crafting in whole batches (Blinding Powder makes 3 per Fadeleaf).
+- Auction House shopping: fills in the amount of Fadeleaf you need.
+- Shortest Path Forever support: the arrow and guide follow its fastest route, list its legs, and warn when flight points aren't synced.
+- Bank and alt counts (Syndicator), Restocker sharing, costs and cheaper-source picking (Auctionator), a dungeon supply check, new rank alerts and `/sd status`.
+- Its own EllesmereUI-style settings window and a minimap button.

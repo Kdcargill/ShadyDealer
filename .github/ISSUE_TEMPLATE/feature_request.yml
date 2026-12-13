@@ -1,0 +1,11 @@
+name: Idea
+description: Suggest something ShadyDealer could do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: What should ShadyDealer do, and when would it help you?
+    validations:
+      required: true
