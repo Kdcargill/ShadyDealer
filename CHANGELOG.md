@@ -2,18 +2,16 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
-### Fixed
-- The step-by-step guide's bottom line (the trip's cost) could spill below the window when it wrapped onto a second line.
-
-## [1.1.0] - 2026-12-13 (beta)
+## [1.1.0] - 2026-12-13
 
 ### Added
 - Profiles. Settings and the places of the tracker bar, arrow, guide and menu are saved for the whole account, and every character starts on a shared Default profile. A new Profiles page (also `/sd profile`) switches profiles, makes a new one, gives a character its own, copies another profile's settings, or deletes one. `/sd status` names the profile in use.
 
 ### Changed
 - Settings moved from per character to account wide. The first character to log in after updating becomes the Default profile; other characters' old settings are kept as profiles named after them. Learned recipes stay per character; vendor prices seen are shared.
+
+### Fixed
+- The step-by-step guide's bottom line (the trip's cost) could spill below the window when it wrapped onto a second line.
 
 ## [1.0.1] - 2026-12-13
 First release on CurseForge.
