@@ -82,13 +82,15 @@ local function PoisonButton(entry)
     local b = CreateFrame("Button", "ShadyDealerPoison_" .. entry.key, bar, "SecureActionButtonTemplate")
     Decorate(b)
     b.entry = entry
-    b:RegisterForClicks("AnyUp")
+    -- Both: the game runs secure buttons on the press or on the release, depending on the
+    -- "ActionButtonUseKeyDown" setting (on by default). Up only never fires with it on.
+    b:RegisterForClicks("AnyUp", "AnyDown")
     -- The classic poison macro: use the vial, then the weapon slot it goes on.
     b:SetAttribute("type1", "macro")
     b:SetAttribute("type2", "macro")
     -- Middle-click makes more (not a secure action).
-    b:SetScript("PostClick", function(_, button)
-        if button == "MiddleButton" and not InCombatLockdown() then SD:Craft(entry) end
+    b:SetScript("PostClick", function(_, button, down)
+        if button == "MiddleButton" and not down and not InCombatLockdown() then SD:Craft(entry) end
     end)
     b:SetScript("OnEnter", SupplyTooltip)
     return b

@@ -55,6 +55,7 @@ function Frame:SetScript(k, fn) self._scripts[k] = fn end
 function Frame:GetScript(k) return self._scripts[k] end
 function Frame:HookScript(k, fn) self._scripts[k] = fn end
 function Frame:SetAttribute(k, v) self._attr[k] = v end
+function Frame:RegisterForClicks(...) self._clicks = { ... } end
 function Frame:GetAttribute(k) return self._attr[k] end
 function Frame:Show() self._shown = true; if self._scripts.OnShow then self._scripts.OnShow(self) end end
 function Frame:Hide() self._shown = false end
@@ -332,6 +333,18 @@ BAGS[SD.BY_KEY.instant.ranks[1].item] = 3
 SD:LayoutHUD()
 assert(SD:ApplyItem(SD.BY_KEY.instant) == SD.BY_KEY.instant.ranks[1].item, "apply the rank you carry")
 assert(ShadyDealerPoison_instant:GetAttribute("macrotext1"):find("item:" .. SD.BY_KEY.instant.ranks[1].item), "macro uses it")
+-- the game runs secure buttons on the press when ActionButtonUseKeyDown is on (the default): listen for both
+do
+    local pb, seen = ShadyDealerPoison_instant, {}
+    for _, c in ipairs(pb._clicks or {}) do seen[c] = true end
+    assert(seen.AnyUp and seen.AnyDown, "poison buttons fire on press and on release")
+    local crafted, savedCraftFn = 0, SD.Craft
+    SD.Craft = function() crafted = crafted + 1 end
+    pb._scripts.PostClick(pb, "MiddleButton", true)
+    pb._scripts.PostClick(pb, "MiddleButton", false)
+    SD.Craft = savedCraftFn
+    assert(crafted == 1, "middle-click makes more once, not on both press and release")
+end
 for k in pairs(BAGS) do BAGS[k] = nil end
 for k, v in pairs(savedBags) do BAGS[k] = v end
 -- recipes seen in the Poisons window are remembered, and crafting uses the highest

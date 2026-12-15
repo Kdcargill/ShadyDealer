@@ -2,6 +2,11 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-14
+
+### Fixed
+- Clicking a poison on the tracker bar did nothing: left-click (main hand) and right-click (off hand) now put the poison on. The game runs these buttons when the mouse button goes down, and they only listened for it coming back up. Middle-click still makes more, once per click.
+
 ## [1.1.0] - 2026-12-13
 
 ### Added
