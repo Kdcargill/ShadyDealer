@@ -9,7 +9,7 @@ SD.version = SD.version:gsub("^v", "")   -- release tags are "v1.0.0"; the windo
 
 local DEFAULTS = {
     targets = {},              -- [key] = how many to keep; filled from Data.lua defaults
-    warnPct = 25,              -- warn when stock is at or below this share of the target
+    warnPct = 50,              -- low: at or below this share of the target (half by default)
     alertLowStock = true,
     -- alertMissingPoison / alertExpiring: nil until you choose. Then they are on,
     -- unless EllesmereUI's buff reminders already remind you about weapon poisons.
@@ -33,6 +33,9 @@ local DEFAULTS = {
     steps = {                  -- the step-by-step guide window
         enabled = true,        -- open it when you click to craft and are short on reagents
         point = "CENTER", relPoint = "CENTER", x = 0, y = 120,
+    },
+    alertText = {              -- where the on-screen alerts show, and how big (Alerts.lua)
+        point = "TOP", relPoint = "TOP", x = 0, y = -160, size = 16,
     },
     arrow = {                  -- the arrow that points to a vendor
         shown = true, scale = 1,
@@ -78,7 +81,7 @@ end
 -- SD.db is the profile in use, SD.char this character's own table.
 -------------------------------------------------------------------------------
 SD.DEFAULT_PROFILE = "Default"
-local SCHEMA = 4
+local SCHEMA = 5
 local CHAR_KEYS = { learned = true, lastRankAlert = true, lastRestockerNote = true, profilesMoved = true }
 
 -- Older settings, saved by earlier versions, brought up to date.
@@ -103,6 +106,11 @@ local function Upgrade(p)
             if hud.spacing == 4 then hud.spacing = nil end
         end
         p.schema = 4
+    end
+    -- Version 5: "low" is half the target (was a quarter) unless it was changed on purpose.
+    if p.schema < 5 then
+        if p.warnPct == 25 then p.warnPct = nil end
+        p.schema = 5
     end
 end
 
@@ -459,8 +467,7 @@ local lastWeaponWarn = 0
 function SD:Alert(msg, key)
     if key and warned[key] then return end
     if key then warned[key] = true end
-    local r, g, b = self.Style.Accent()
-    if UIErrorsFrame then UIErrorsFrame:AddMessage("ShadyDealer: " .. msg, r, g, b, 1, 5) end
+    self:ShowAlertText("ShadyDealer: " .. msg)
     if self.db.alertChat then self:Print(msg) end
     if self.db.alertSound and PlaySound and SOUNDKIT then PlaySound(SOUNDKIT.RAID_WARNING or 8959, "Master") end
 end
@@ -763,13 +770,15 @@ SlashCmdList.SHADYDEALER = function(msg)
         SD:PrintStatus()
     elseif cmd == "profile" or cmd == "profiles" then
         SD:OpenOptions("Profiles")
+    elseif cmd == "alerts" or cmd == "alert" then
+        SD:MoveAlertText()
     elseif cmd == "arrow" then
         if SD:ArrowTarget() then SD:HideArrow() else SD:GoToBestVendor() end
     elseif cmd == "bar" then
         SD.db.hud.shown = not SD.db.hud.shown
         SD:Changed("settings")
     elseif cmd == "help" then
-        SD:Print("/shady or /sd opens the menu. Add vendor (point the arrow at the nearest vendor for what you need), arrow (hide or show the arrow), list (what you need), steps (step-by-step guide to restock everything), buy (restock at an open vendor), status (what ShadyDealer sees: recipes, other addons, flight points) bar (show or hide the tracker bar) or profile (the Profiles page: share settings between characters).")
+        SD:Print("/shady or /sd opens the menu. Add vendor (point the arrow at the nearest vendor for what you need), arrow (hide or show the arrow), list (what you need), steps (step-by-step guide to restock everything), buy (restock at an open vendor), status (what ShadyDealer sees: recipes, other addons, flight points) bar (show or hide the tracker bar), alerts (move the alert text) or profile (the Profiles page: share settings between characters).")
     else
         SD:OpenOptions()
     end

@@ -6,7 +6,7 @@ import os, sys
 from lupa import lua51
 
 folder = sys.argv[1]
-FILES = ["Data.lua", "VendorData.lua", "TaxiData.lua", "Style.lua", "Core.lua", "Vendors.lua", "Arrow.lua", "Route.lua", "Options.lua", "HUD.lua", "Auction.lua", "Extras.lua", "Steps.lua", "Minimap.lua"]
+FILES = ["Data.lua", "VendorData.lua", "TaxiData.lua", "Style.lua", "Core.lua", "Vendors.lua", "Arrow.lua", "Alerts.lua", "Route.lua", "Options.lua", "HUD.lua", "Auction.lua", "Extras.lua", "Steps.lua", "Minimap.lua"]
 
 lua = lua51.LuaRuntime(unpack_returned_tuples=True)
 
@@ -56,6 +56,10 @@ function Frame:GetScript(k) return self._scripts[k] end
 function Frame:HookScript(k, fn) self._scripts[k] = fn end
 function Frame:SetAttribute(k, v) self._attr[k] = v end
 function Frame:RegisterForClicks(...) self._clicks = { ... } end
+function Frame:SetFont(path, size, flags) self._font = { path, size, flags } end
+function Frame:GetFont() if self._font then return unpack(self._font) end end
+function Frame:SetFrameStrata(s) self._strata = s end
+function Frame:EnableMouse(v) self._mouse = v end
 function Frame:GetAttribute(k) return self._attr[k] end
 function Frame:Show() self._shown = true; if self._scripts.OnShow then self._scripts.OnShow(self) end end
 function Frame:Hide() self._shown = false end
@@ -91,7 +95,7 @@ end
 UIParent = NewFrame("Frame")
 Minimap = NewFrame("Frame", "Minimap")
 function Frame:GetParent() return self._parent end
-function Frame:GetCenter() return 100, 100 end
+function Frame:GetCenter() return self._cx or 100, self._cy or 100 end
 GetCursorPosition = function() return 200, 100 end
 function Frame:GetEffectiveScale() return 1 end
 UIErrorsFrame = NewFrame("Frame")
@@ -388,7 +392,15 @@ C_AddOns.IsAddOnLoaded = nil
 -- old saved settings: the plain "on" weapon alerts become automatic
 SD.db.schema = nil; SD.db.alertMissingPoison = true; SD.db.alertExpiring = false
 SD:InitDB()
-assert(SD.db.alertMissingPoison == nil and SD.db.alertExpiring == false and SD.db.schema == 4, "settings upgrade")
+assert(SD.db.alertMissingPoison == nil and SD.db.alertExpiring == false and SD.db.schema == 5, "settings upgrade")
+-- version 5: "low" moves from a quarter to half the target, unless it was changed on purpose
+SD.db.schema = 4; SD.db.warnPct = 25
+SD:InitDB()
+assert(SD.db.warnPct == 50 and SD.db.schema == 5, "low becomes half the target")
+SD.db.schema = 4; SD.db.warnPct = 40
+SD:InitDB()
+assert(SD.db.warnPct == 40, "a chosen percentage is kept")
+SD.db.warnPct = 50
 
 -- Dec 12 round 2: bar menu with the MH/OH switch, Blinding Powder at the Auction House
 local blind = SD.BY_KEY.blinding
@@ -463,7 +475,7 @@ for k, v in pairs(savedBags2) do BAGS[k] = v end
 -- settings upgrade to version 3
 SD.db.schema = 2; SD.db.hud.showWeapons = true
 SD:InitDB()
-assert(SD.db.hud.showWeapons == nil and SD.db.schema == 4, "MH/OH setting upgrade")
+assert(SD.db.hud.showWeapons == nil and SD.db.schema == 5, "MH/OH setting upgrade")
 -- Dec 12 round 3: type a number into a slider's box
 do
     local W = SD.Style.Widgets
@@ -657,7 +669,7 @@ end
 do
     SD.db.schema = 3; SD.db.hud.iconSize = 34; SD.db.hud.spacing = 4
     SD:InitDB()
-    assert(SD.db.hud.iconSize == 30 and SD.db.hud.spacing == 2 and SD.db.schema == 4, "old default size -> compact")
+    assert(SD.db.hud.iconSize == 30 and SD.db.hud.spacing == 2 and SD.db.schema == 5, "old default size -> compact")
     SD.db.schema = 3; SD.db.hud.iconSize = 40
     SD:InitDB()
     assert(SD.db.hud.iconSize == 40, "a size you picked stays")
@@ -840,10 +852,20 @@ do
     -- dungeon check
     local before = #PRINTS
     SD.db.alertChat = true
+    -- only what's at or below half the target counts as low: 19 of 20 isn't, 10 of 20 is
+    local flash = SD.BY_KEY.flash
+    local savedTarget, savedHave = SD.db.targets.flash, SD.Have
+    SD.db.targets.flash = 20
+    SD.Have = function(self, e) if e == flash then return self._flashHave end return 20 end
+    SD._flashHave = 19
+    assert(not SD:IsLow(flash) and #SD:LowForDungeon() == 0, "one short isn't low")
+    SD._flashHave = 10
+    assert(SD:IsLow(flash), "half the target is low")
     SD:CheckBeforeDungeon("Entering a dungeon")
     local said = false
-    for i = before + 1, #PRINTS do if PRINTS[i]:find("Entering a dungeon: low on") then said = true end end
+    for i = before + 1, #PRINTS do if PRINTS[i]:find("Entering a dungeon: low on .*10/20") then said = true end end
     assert(said, "dungeon check")
+    SD.Have, SD.db.targets.flash, SD._flashHave = savedHave, savedTarget, nil
     -- new ranks: learned rank 1 only, level 60: the best trainable rank is offered and learned first
     local savedLearned = {}
     for k, x in pairs(SD.char.learned) do savedLearned[k] = x end
@@ -895,7 +917,7 @@ do
     SD:InitDB()
     assert(SD.profileName == "Default", "first character fills Default")
     assert(SD.db.warnPct == 40 and SD.db.hud.x == 11, "old settings moved into the profile")
-    assert(SD.db.hud.iconSize == 30 and SD.db.schema == 4, "old profile upgraded")
+    assert(SD.db.hud.iconSize == 30 and SD.db.schema == 5, "old profile upgraded")
     assert(SD.char.learned[999] and ShadyDealerDB.warnPct == nil, "recipes stay per character, settings leave")
     assert(SD.global.prices[5140] == 12 and SD.db.prices == nil, "prices are account wide")
     -- a second old character: it joins Default, its own settings kept as a profile
@@ -960,6 +982,65 @@ do
     ShadyDealerDB, ShadyDealerGlobalDB, UnitName = savedChar, savedGlobal, savedName
     SD:InitDB()
     local _ = alt
+end
+-- alert text: our own lines in the menu's font, movable, sized, a few at most
+do
+    EllesmereUI = EllesmereUI or {}
+    local savedPath = EllesmereUI.GetFontPath
+    EllesmereUI.GetFontPath = function() return "Fonts\\EUIMenu.ttf" end
+    SD:Alert("first one")
+    local f = ShadyDealerAlerts
+    assert(f and f._pt[1] == "TOP" and f._pt[5] == -160, "alerts at the default place")
+    SD:Alert("second"); SD:Alert("third"); SD:Alert("fourth")
+    local shown, font = SD:AlertTextLines()
+    assert(#shown == 3 and shown[1] == "ShadyDealer: fourth" and shown[3] == "ShadyDealer: second", "newest on top, 3 lines at most")
+    assert(font[1] == "Fonts\\EUIMenu.ttf" and font[2] == 16 and font[3] == "OUTLINE", "the menu's font")
+    SD:SetAlertTextSize(22)
+    SD:Alert("sized")
+    shown, font = SD:AlertTextLines()
+    assert(SD.db.alertText.size == 22 and font[2] == 22, "size saved and used")
+    assert(not f._mouse, "clicks go through the alerts")
+    SD:MoveAlertText(true)
+    assert(SD:AlertMoverShown() and f._mouse and f._strata == "FULLSCREEN_DIALOG", "mover shown, draggable, on top")
+    assert(ShadyDealerAlertMover.sample._font[1] == "Fonts\\EUIMenu.ttf" and ShadyDealerAlertMover.sample._font[2] == 22, "sample in the menu font")
+    -- dragged so its middle is 40 right and 160 up from the middle of a 1920x1080 screen
+    UIParent._cx, UIParent._cy = 960, 540
+    f._cx, f._cy = 1000.4, 699.6
+    f._scripts.OnDragStart(f); f._scripts.OnDragStop(f)
+    local a = SD.db.alertText
+    assert(a.point == "CENTER" and a.relPoint == "CENTER" and a.x == 40 and a.y == 160, "dragging saves the middle, from the screen's middle")
+    assert(ShadyDealerAlertMover.coords:GetText() == "X 40   Y 160", "coordinates shown: " .. tostring(ShadyDealerAlertMover.coords:GetText()))
+    -- up/down beside the right edge, left/right under the bottom right corner
+    assert(ShadyDealerAlertNudge_up._pt[1] == "BOTTOM" and ShadyDealerAlertNudge_up._pt[2] == ShadyDealerAlertNudge_down, "up: right on top of down")
+    assert(ShadyDealerAlertNudge_down._pt[1] == "BOTTOMLEFT" and ShadyDealerAlertNudge_down._pt[3] == "BOTTOMRIGHT", "down: right side, bottom")
+    assert(ShadyDealerAlertNudge_right._pt[1] == "TOPRIGHT" and ShadyDealerAlertNudge_right._pt[3] == "BOTTOMRIGHT", "right: under the corner")
+    assert(ShadyDealerAlertNudge_left._pt[2] == ShadyDealerAlertNudge_right, "left: next to right")
+    -- nudge arrows: 1 pixel, Shift 10 (the mock doesn't move the frame, so feed its middle back)
+    local function follow() f._cx, f._cy = 960 + a.x, 540 + a.y end
+    ShadyDealerAlertNudge_right._scripts.OnClick(ShadyDealerAlertNudge_right, "LeftButton"); follow()
+    assert(a.x == 41 and a.y == 160, "right 1")
+    ShadyDealerAlertNudge_up._scripts.OnClick(ShadyDealerAlertNudge_up, "LeftButton"); follow()
+    assert(a.x == 41 and a.y == 161, "up 1")
+    local savedShift = IsShiftKeyDown
+    IsShiftKeyDown = function() return true end
+    ShadyDealerAlertNudge_left._scripts.OnClick(ShadyDealerAlertNudge_left, "LeftButton"); follow()
+    ShadyDealerAlertNudge_down._scripts.OnClick(ShadyDealerAlertNudge_down, "LeftButton"); follow()
+    IsShiftKeyDown = savedShift
+    assert(a.x == 31 and a.y == 151 and f._pt[1] == "CENTER" and f._pt[4] == 31, "shift: 10 at a time")
+    ShadyDealerAlertMover._scripts.OnUpdate(ShadyDealerAlertMover)
+    assert(ShadyDealerAlertMover.coords:GetText() == "X 31   Y 151", "coordinates follow")
+    assert(select(1, SD:AlertTextCoords()) == 31, "coords function")
+    SD:MoveAlertText(false)
+    assert(not SD:AlertMoverShown() and not f._mouse and f._strata == "HIGH", "done: back to click-through")
+    SlashCmdList.SHADYDEALER("alerts")
+    assert(SD:AlertMoverShown(), "/sd alerts opens the mover")
+    SlashCmdList.SHADYDEALER("alerts")
+    assert(not SD:AlertMoverShown(), "and closes it")
+    SD:ResetAlertText()
+    assert(SD.db.alertText.point == "TOP" and SD.db.alertText.y == -160 and f._pt[5] == -160, "put it back")
+    SD:SetAlertTextSize(16)
+    UIParent._cx, UIParent._cy, f._cx, f._cy = nil, nil, nil, nil
+    EllesmereUI.GetFontPath = savedPath
 end
 return table.concat(PRINTS, "\n")
 '''

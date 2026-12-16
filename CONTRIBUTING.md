@@ -32,6 +32,7 @@ python -I tools/smoke.py .
 | `Core.lua` | Settings and profiles (account-wide `ShadyDealerGlobalDB`; per-character `ShadyDealerDB` keeps learned recipes), counts, shopping list, alerts, vendor auto-buy, crafting, and slash commands |
 | `Vendors.lua` | Nearest-vendor search and waypoints |
 | `Arrow.lua` | The arrow window that points to the vendor |
+| `Alerts.lua` | The on-screen alert text: its own lines in the menu's font, movable and sized |
 | `media/arrow.tga` | The arrow image (drawn by `tools/make_arrow.py`) |
 | `Style.lua` | The EllesmereUI-style look: colors, fonts, borders, buttons, popup and the widgets (switch, slider, dropdown) |
 | `Options.lua` | The menu window and its pages |

@@ -21,6 +21,7 @@ Style.lua
 Core.lua
 Vendors.lua
 Arrow.lua
+Alerts.lua
 Route.lua
 Options.lua
 HUD.lua

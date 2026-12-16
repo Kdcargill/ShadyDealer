@@ -2,6 +2,18 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-15
+
+### Added
+- The on-screen alerts can be moved and resized. Settings > Alerts > Alert Text has Move (drag a sample alert where you want it, nudge it 1 pixel at a time with the arrows (up and down on its right side, left and right under its bottom right corner), or 10 with Shift, and read its X and Y from the middle of the screen, then Done), Put it back and a size slider; `/sd alerts` opens the mover too. Each profile keeps its own place.
+
+### Changed
+- Alerts show in ShadyDealer's own text, in the menu's font and accent color, instead of the game's red error text. Up to three show at once, newest on top, and each fades after a few seconds.
+- A supply now counts as low at half its target (10 or fewer when you keep 20), not a quarter. Settings that were left at the old 25% move to 50%; a percentage you chose is kept. The setting is now called "Low at % of target" (Supplies) and explains itself when you hover it.
+
+### Fixed
+- Joining a group or entering a dungeon called a supply low when it was only one or two short ("low on Flash Powder 19/20"). That note now lists only supplies that are actually low.
+
 ## [1.1.1] - 2026-12-14
 
 ### Fixed

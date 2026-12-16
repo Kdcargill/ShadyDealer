@@ -196,9 +196,9 @@ end
 function SD:LowForDungeon()
     local out = {}
     for _, entry in ipairs(self:AllEntries()) do
-        local target = self:Target(entry)
-        if target > 0 and self:Available(entry) and self:Have(entry) < target then
-            out[#out + 1] = ("%s %d/%d"):format(self:ItemName(self:EntryItem(entry)), self:Have(entry), target)
+        -- Only what's actually low (the "Low at % of target" setting), not one or two short.
+        if self:Available(entry) and self:IsLow(entry) then
+            out[#out + 1] = ("%s %d/%d"):format(self:ItemName(self:EntryItem(entry)), self:Have(entry), self:Target(entry))
         end
     end
     return out

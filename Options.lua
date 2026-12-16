@@ -81,7 +81,8 @@ Build["Supplies:Stock"] = function(W, parent, y)
         getValue = function() return SD.db.ignoreLowerRanks end,
         setValue = function(v) Set("ignoreLowerRanks", v) end,
     }, {
-        type = "slider", text = "Warn at % of target", min = 0, max = 100, step = 5,
+        type = "slider", text = "Low at % of target", min = 0, max = 100, step = 5,
+        tooltip = "A supply counts as low at or below this share of its target: 50% means 10 or fewer when you keep 20. Low supplies get a warning, a red count on the bar and a note when you join a group or enter a dungeon.",
         getValue = function() return SD.db.warnPct end,
         setValue = function(v) Set("warnPct", v) end,
     }); y = y - h
@@ -250,7 +251,7 @@ Build["Settings:Alerts"] = function(W, parent, y)
     local _, h = W:SectionHeader(parent, "Warnings", y); y = y - h
     _, h = W:DualRow(parent, y, {
         type = "toggle", text = "Check supplies before a dungeon",
-        tooltip = "When you enter a dungeon or join a group, says which supplies are under target.",
+        tooltip = "When you enter a dungeon or join a group, says which supplies are low (see Low at % of target).",
         getValue = function() return SD.db.alertDungeon ~= false end,
         setValue = function(v) Set("alertDungeon", v) end,
     }, {
@@ -287,6 +288,20 @@ Build["Settings:Alerts"] = function(W, parent, y)
         type = "toggle", text = "Also write in chat",
         getValue = function() return SD.db.alertChat end,
         setValue = function(v) Set("alertChat", v) end,
+    }); y = y - h
+    _, h = W:SectionHeader(parent, "Alert Text", y); y = y - h
+    _, h = W:DualRow(parent, y, {
+        type = "labeledButton", text = "Where alerts show", buttonText = "Move",
+        tooltip = "Shows a sample alert you can drag anywhere. The arrows (up and down on its right side, left and right under its bottom right corner) nudge it 1 pixel (Shift: 10); X and Y count from the middle of the screen. Click Done when it's where you want it (also /sd alerts).",
+        onClick = function() SD:MoveAlertText(true) end,
+    }, {
+        type = "slider", text = "Alert text size", min = 10, max = 32, step = 1,
+        getValue = function() return SD.db.alertText.size end,
+        setValue = function(v) SD:SetAlertTextSize(v) end,
+    }); y = y - h
+    _, h = W:DualRow(parent, y, {
+        type = "labeledButton", text = "Alert text position", buttonText = "Put it back",
+        onClick = function() SD:ResetAlertText() end,
     }); y = y - h
     return y
 end
