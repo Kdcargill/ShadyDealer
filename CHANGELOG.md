@@ -2,6 +2,11 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-16
+
+### Changed
+- Buying at a vendor gets the exact number you need, even for things the vendor lists in bundles of 5 (vials): making 3 poisons buys 3 vials instead of a bundle of 5, and the price is per vial. Restocker buys this way too.
+
 ## [1.2.0] - 2026-12-15
 
 ### Added

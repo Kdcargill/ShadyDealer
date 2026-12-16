@@ -571,12 +571,16 @@ function SD:PlanPurchase()
         -- Restocker tops your bags up too: buy only what it won't
         if need and self.RestockerWillBuy then need = need - self:RestockerWillBuy(id) end
         if need and need > 0 then
+            -- Exact counts, even when the vendor lists it in bundles (vials come in 5s):
+            -- the game sells any number and charges by the item, like Restocker buys.
             local price, batch, available = MerchantItem(i)
-            local batches = math.ceil(need / batch)
-            if available and available >= 0 then batches = math.min(batches, available) end
-            if batches > 0 then
-                plan[#plan + 1] = { index = i, item = id, batches = batches, batch = batch, cost = price * batches }
-                total = total + price * batches
+            batch = math.max(1, batch or 1)
+            local count = need
+            if available and available >= 0 then count = math.min(count, available * batch) end
+            if count > 0 then
+                local cost = math.ceil(price * count / batch)
+                plan[#plan + 1] = { index = i, item = id, count = count, cost = cost }
+                total = total + cost
             end
         end
     end
@@ -586,18 +590,15 @@ end
 function SD:BuyPlan(plan)
     local bought = {}
     for _, p in ipairs(plan) do
-        if p.batch > 1 then
-            for _ = 1, p.batches do BuyMerchantItem(p.index) end
-        else
-            local left = p.batches
-            local maxStack = GetMerchantItemMaxStack(p.index) or 20
-            while left > 0 do
-                local n = math.min(left, maxStack)
-                BuyMerchantItem(p.index, n)
-                left = left - n
-            end
+        -- at most a full stack per purchase
+        local left = p.count
+        local maxStack = math.max(1, GetMerchantItemMaxStack(p.index) or 20)
+        while left > 0 do
+            local n = math.min(left, maxStack)
+            BuyMerchantItem(p.index, n)
+            left = left - n
         end
-        bought[#bought + 1] = ("%d %s"):format(p.batches * p.batch, self:ItemName(p.item))
+        bought[#bought + 1] = ("%d %s"):format(p.count, self:ItemName(p.item))
     end
     if #bought > 0 then self:Print("Bought " .. table.concat(bought, ", ") .. ".") end
 end

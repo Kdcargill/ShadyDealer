@@ -274,6 +274,28 @@ SD.db.arrow.shown = true
 -- merchant: total cost under 10g cap buys at once
 SD:OnMerchantShow()
 assert(#BOUGHT >= 2, "bought " .. #BOUGHT)
+-- vials listed in bundles of 5 (25 copper the bundle): buy exactly what's needed, priced per vial
+do
+    local savedInfo, savedList, savedRS = GetMerchantItemInfo, SD.ShoppingList, SD.RestockerWillBuy
+    GetMerchantItemInfo = function(i)
+        if MERCHANT[i] == 3371 then return "Empty Vial", 1, 25, 5, -1 end
+        return "x", 1, 25, 1, -1
+    end
+    SD.RestockerWillBuy = nil
+    SD.ShoppingList = function() return { [3371] = 3, [5140] = 45 } end
+    local plan, total = SD:PlanPurchase()
+    local vial, flash
+    for _, p in ipairs(plan) do if p.item == 3371 then vial = p elseif p.item == 5140 then flash = p end end
+    assert(vial and vial.count == 3 and vial.cost == 15, "3 vials, not a bundle of 5, at 5c each")
+    assert(flash and flash.count == 45 and flash.cost == 45 * 25 and total == 15 + 45 * 25, "single items as before")
+    for k in pairs(BOUGHT) do BOUGHT[k] = nil end
+    SD:BuyPlan(plan)
+    local got = {}
+    for _, b in ipairs(BOUGHT) do got[b[1]] = (got[b[1]] or "") .. b[2] .. "," end
+    assert(got[3371] == "3,", "asked the vendor for 3 vials: " .. tostring(got[3371]))
+    assert(got[5140] == "20,20,5,", "a stack at a time: " .. tostring(got[5140]))
+    GetMerchantItemInfo, SD.ShoppingList, SD.RestockerWillBuy = savedInfo, savedList, savedRS
+end
 
 -- crafting
 SD:Craft(inst)
