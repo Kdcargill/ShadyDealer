@@ -91,12 +91,8 @@ function SD:PlanSteps(entries)
     if next(bank) then
         steps[#steps + 1] = { kind = "bank", place = self:NearestNPC(self.BANKERS), items = bank }
     end
-    -- cheaper at the Auction House (Auctionator's prices): buy it there
-    local auction = {}
-    for id, n in pairs(missing) do
-        if self:CheaperAtAuction(id) then auction[id] = n; missing[id] = nil end
-    end
     -- Vendor stops: the nearest vendor selling the most of what's left, again and again.
+    local stops = {}
     for _ = 1, MAX_STOPS do
         local best, items = self:BestStop(missing)
         if not best then break end
@@ -105,10 +101,23 @@ function SD:PlanSteps(entries)
             if best.sells[id] then buy[id] = missing[id]; missing[id] = nil end
         end
         if not next(buy) then break end
-        steps[#steps + 1] = { kind = "vendor", place = best, items = buy }
+        stops[#stops + 1] = { kind = "vendor", place = best, items = buy }
     end
-    -- What no vendor sells (Fadeleaf), and what's cheaper there: the Auction House.
+    -- What no vendor sells (Fadeleaf) needs the Auction House. Only when you're going
+    -- there anyway, what's cheaper there (Auctionator's prices) moves there too: a
+    -- trip just to save a few copper on vials isn't worth it.
+    local auction = {}
     for id, n in pairs(missing) do auction[id] = n end
+    if next(auction) then
+        for _, stop in ipairs(stops) do
+            for id, n in pairs(stop.items) do
+                if self:CheaperAtAuction(id) then auction[id] = n; stop.items[id] = nil end
+            end
+        end
+    end
+    for _, stop in ipairs(stops) do
+        if next(stop.items) then steps[#steps + 1] = stop end
+    end
     if next(auction) then
         steps[#steps + 1] = { kind = "auction", place = self:NearestNPC(self.AUCTIONEERS), items = auction }
     end
@@ -483,23 +492,28 @@ function SD:UpdateStepArrow()
     end
 end
 
--- Work the plan out again (bags changed): steps that are gone count as done.
-function SD:RefreshSteps()
+-- Work the plan out again. Bags changed: steps that are gone count as done.
+-- moved: you went somewhere else, so the nearest vendors, bank and Auction House
+-- are picked again from where you are now; a stop swapped for a nearer one isn't done.
+function SD:RefreshSteps(moved)
     if not S.entries then return end
     local old = S.steps
     S.steps = self:PlanSteps(S.entries)
-    local still = {}
-    for _, st in ipairs(S.steps) do still[st.key] = true end
-    for _, st in ipairs(old) do
-        if st.kind ~= "done" and not still[st.key] then
-            S.done[#S.done + 1] = { title = ShortTitle(st) }
+    if not moved then
+        local still = {}
+        for _, st in ipairs(S.steps) do still[st.key] = true end
+        for _, st in ipairs(old) do
+            if st.kind ~= "done" and not still[st.key] then
+                S.done[#S.done + 1] = { title = ShortTitle(st) }
+            end
         end
     end
     if S.view and not S.steps[S.view] then S.view = nil end
-    -- a new current step with a place: mark it on the map
+    -- a new current step, or the same one somewhere nearer: mark it on the map
     local first = S.steps[1]
-    if first.key ~= S.lastKey then
-        S.lastKey = first.key
+    local key = first.key .. (first.place and ("@" .. tostring(first.place.npc)) or "")
+    if key ~= S.lastKey then
+        S.lastKey = key
         S.view = nil
         if first.place then self:SetWaypoint(first.place, true) else self:StopRoute() end
         if first.kind == "done" and #S.done > 0 then self:Print("Steps done: you're stocked.") end
@@ -546,3 +560,10 @@ for _, e in ipairs({ "MERCHANT_SHOW", "MERCHANT_CLOSED", "AUCTION_HOUSE_SHOW", "
     ev:RegisterEvent(e)
 end
 ev:SetScript("OnEvent", function() if SD:StepsOpen() then C_Timer.After(0.1, function() SD:RenderSteps() end) end end)
+
+-- A new zone (or a loading screen, a boat, a portal): work the steps out again
+-- from where you are, so the nearest vendor, bank and Auction House stay nearest.
+local moved = CreateFrame("Frame")
+moved:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+moved:RegisterEvent("PLAYER_ENTERING_WORLD")
+moved:SetScript("OnEvent", function() if SD:StepsOpen() then SD:RefreshSteps(true) end end)

@@ -600,7 +600,8 @@ do
     SlashCmdList.SHADYDEALER("steps")
     assert(SD:StepsOpen() and ShadyDealerSteps.title:GetText() == "Restock everything", "/sd steps")
     SlashCmdList.SHADYDEALER("steps")
-    assert(not SD:StepsOpen(), "/sd steps again closes it")
+    assert(SD:StepsOpen(), "/sd steps again works it out again (X or Escape closes it)")
+    SD:CloseSteps()
     -- switched off: a craft click just reports, no guide
     SD.db.steps.enabled = false
     SD:Craft(inst)
@@ -622,8 +623,33 @@ do
     for _, e in ipairs(SD:RestockEntries()) do assert(e.kind ~= "carry", "no carry-only items") end
     ShadyDealerRestock._scripts.OnClick(ShadyDealerRestock, "LeftButton")
     assert(SD:StepsOpen() and ShadyDealerSteps.title:GetText() == "Restock everything", "click opens the guide for everything")
+    -- Dec 17: the guide picks its stops from where you are, every click and every new zone
+    local vi, first
+    for i, st in ipairs(SD:CurrentSteps()) do if st.kind == "vendor" then vi, first = i, st; break end end
+    assert(first and first.place, "a vendor step")
+    local wanted = 0
+    for _ in pairs(first.items) do wanted = wanted + 1 end
+    local ids = {}
+    for id in pairs(first.items) do ids[#ids + 1] = id end
+    local other
+    for _, v in ipairs(SD:FindVendors(ids)) do
+        if v.npc ~= first.place.npc and v.count == wanted then other = v; break end
+    end
+    assert(other, "another vendor sells the same")
+    local cont, wp = C_Map.GetWorldPosFromMapPos(other.map, CreateVector2D(other.x / 100, other.y / 100))
+    local savedPos2 = SD.PlayerWorldPos
+    SD.PlayerWorldPos = function() return cont, wp.x + 1, wp.y end
+    local wp0 = WAYPOINT
+    FireEvent("ZONE_CHANGED_NEW_AREA")
+    local now, done = SD:CurrentSteps()
+    assert(now[vi].place.npc == other.npc, "new zone: nearest vendor picked again")
+    assert(#done == 0, "a stop swapped for a nearer one isn't ticked off")
+    if vi == 1 then assert(WAYPOINT ~= wp0, "the map waypoint moves to it") end
+    SD.PlayerWorldPos = savedPos2
     ShadyDealerRestock._scripts.OnClick(ShadyDealerRestock, "LeftButton")
-    assert(not SD:StepsOpen(), "click again closes it")
+    assert(SD:StepsOpen() and SD:CurrentSteps()[vi].place.npc == first.place.npc, "click again: worked out again from where you are")
+    SD:CloseSteps()
+    assert(not SD:StepsOpen(), "X closes it")
     SD.db.hud.locked = true; SD:LayoutHUD()
     assert(ShadyDealerRestock:IsShown() and ShadyDealerRestock._pt[2] == ShadyDealerBar, "locked: sits right on the bar")
     SD.db.hud.locked = false
@@ -849,10 +875,25 @@ do
         GetVendorPriceByItemID = function() return nil end } } }
     C_AddOns.IsAddOnLoaded = function(n) return n == "Auctionator" end
     assert(SD:CheaperAtAuction(reagent), "cheaper at the Auction House")
+    -- Dec 17: a vendor you visit anyway sells it: no Auction House trip just for that
     steps = SD:PlanSteps({ inst })
-    local ah
-    for _, st in ipairs(steps) do if st.kind == "auction" then ah = st end end
-    assert(ah and ah.items[reagent], "cheaper reagent moved to the Auction House step")
+    local ah, atVendor
+    for _, st in ipairs(steps) do
+        if st.kind == "auction" then ah = st end
+        if st.kind == "vendor" and st.items[reagent] then atVendor = true end
+    end
+    assert(not ah and atVendor, "cheaper but no Auction House trip otherwise: bought at the vendor")
+    -- going to the Auction House anyway (Fadeleaf): the cheaper reagent comes from there too
+    local savedFade = BAGS[3818]
+    BAGS[3818] = nil
+    steps = SD:PlanSteps({ inst, SD.BY_KEY.blinding })
+    ah = nil
+    for _, st in ipairs(steps) do
+        if st.kind == "auction" then ah = st end
+        assert(not (st.kind == "vendor" and st.items[reagent]), "not bought twice")
+    end
+    BAGS[3818] = savedFade
+    assert(ah and ah.items[reagent] and ah.items[3818], "cheaper reagent moved to the Auction House step")
     local cost = SD:CostOf(ah.items, true)
     assert(cost == 60 * ah.items[reagent], "Auction House cost")
     SD.db.preferCheaper = false

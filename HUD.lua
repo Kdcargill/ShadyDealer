@@ -375,7 +375,7 @@ function SD:InitHUD()
     restock:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     restock:SetScript("OnClick", function(self, button)
         if button == "RightButton" then SD:OpenBarMenu(self) return end
-        if SD:StepsOpen() then SD:CloseSteps() return end
+        -- every click works the steps out again from where you are (X or Escape closes them)
         local list = SD:RestockEntries()
         SD:OpenSteps(#list > 0 and list or SD:AllEntries(), "Restock everything")
     end)
@@ -385,7 +385,7 @@ function SD:InitHUD()
             lines[#lines + 1] = { SD:ItemName(SD:EntryItem(entry)), ("%d more"):format(SD:Shortfall(entry)) }
         end
         if #lines == 0 then lines[1] = "Everything is at your target." end
-        lines[#lines + 1] = "Click: step-by-step guide to get it all."
+        lines[#lines + 1] = "Click: step-by-step guide to get it all, worked out from where you are."
         Style.Tooltip(self, "Restock", lines)
     end)
     restock:SetScript("OnLeave", GameTooltip_Hide)

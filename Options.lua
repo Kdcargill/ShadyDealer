@@ -194,7 +194,7 @@ Build["Vendors:Auto Buy"] = function(W, parent, y)
     }); y = y - h
     _, h = W:DualRow(parent, y, {
         type = "toggle", text = "Buy where it's cheaper",
-        tooltip = "With Auctionator's prices, the guide sends you to the Auction House for anything that costs less there than at a vendor. Vendor prices are learned when you visit vendors.",
+        tooltip = "With Auctionator's prices, when the guide sends you to the Auction House anyway (for Fadeleaf), anything that costs less there than at a vendor is bought there too. It never adds an Auction House trip just to save a little. Vendor prices are learned when you visit vendors.",
         getValue = function() return SD.db.preferCheaper ~= false end,
         setValue = function(v) Set("preferCheaper", v) end,
     }, Blank()); y = y - h

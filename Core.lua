@@ -766,7 +766,7 @@ SlashCmdList.SHADYDEALER = function(msg)
     elseif cmd == "buy" then
         if MerchantFrame and MerchantFrame:IsShown() then SD:OnMerchantShow(true) else SD:Print("Talk to a vendor first.") end
     elseif cmd == "steps" then
-        if SD:StepsOpen() then SD:CloseSteps() else SD:OpenSteps(SD:AllEntries(), "Restock everything") end
+        SD:OpenSteps(SD:AllEntries(), "Restock everything")   -- worked out again from where you are
     elseif cmd == "status" then
         SD:PrintStatus()
     elseif cmd == "profile" or cmd == "profiles" then

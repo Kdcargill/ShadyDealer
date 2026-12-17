@@ -2,6 +2,12 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.2] - 2026-12-17
+
+### Fixed
+- The step-by-step guide picks its vendors, bank and Auction House from where you are now. It works the steps out again each time you click Restock (or type `/sd steps`) and whenever you reach a new zone, so a guide opened in one place doesn't keep sending you to stops near where you were. A stop swapped for a nearer one is no longer ticked off as done. Clicking Restock while the guide is open no longer closes it: use its X or Escape.
+- With "Buy where it's cheaper" on, the guide no longer adds an Auction House trip for something a vendor on your way sells (vials at the poison vendor). Cheaper things move to the Auction House only when you're going there anyway, for things no vendor sells such as Fadeleaf.
+
 ## [1.2.1] - 2026-12-16
 
 ### Changed
