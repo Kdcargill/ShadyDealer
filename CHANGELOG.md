@@ -2,6 +2,15 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-19
+
+### Added
+- Thistle Tea is a full supply now, kept at 5 by default (it was only counted before). With Cooking and the Thistle Tea recipe, Restock and the guide plan cooking it: Swiftthistle from the Auction House, Refreshing Spring Water from a vendor, then cook it in Cooking. Without Cooking or the recipe, they send you to the Auction House to buy the tea itself, and clicking it on the bar at the Auction House opens its buy page. A target you had already picked stays.
+- Wound Poison and Mind-numbing Poison are tracked like the others, kept at 10 by default (they started at 0, so they never showed). A number you had already picked stays.
+
+### Changed
+- The tracker bar is five icons across in two blocks: supplies, weapon icons and the vendor button on top, and the poisons on a row of their own below. A bar you had set to a different width keeps it; the poisons still start their own row.
+
 ## [1.2.2] - 2026-12-17
 
 ### Fixed

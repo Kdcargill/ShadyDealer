@@ -17,6 +17,12 @@ end
 -- Uses the best rank you know, or the first rank if you haven't learned it yet.
 function SD:ReagentsToBuy(entry)
     local out = {}
+    -- Thistle Tea without Cooking and the recipe: the tea itself
+    if entry.cook and not self:BestRank(entry) then
+        local short = self:Shortfall(entry)
+        if short > 0 then out[entry.item] = short end
+        return out
+    end
     local rank = self:BestRank(entry) or (entry.ranks and entry.ranks[1])
     if not rank then return out end
     local crafts = self:CraftsFor(rank, self:Shortfall(entry))
@@ -136,7 +142,8 @@ function SD:ShopForEntry(entry)
     local first
     for reagent, n in pairs(buy) do
         if not first then first = reagent end
-        self:Print(("Buying for %s: %d %s."):format(name, n, self:ItemName(reagent)))
+        if reagent == entry.item then self:Print(("Buying %d %s."):format(n, name))
+        else self:Print(("Buying for %s: %d %s."):format(name, n, self:ItemName(reagent))) end
     end
     if not first then
         self:Print(("You have the reagents for your %s. Close the Auction House and click it to make it."):format(name))

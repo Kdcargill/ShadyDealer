@@ -56,8 +56,11 @@ local function SupplyTooltip(btn)
         lines[#lines + 1] = "Middle-click: make more."
     elseif entry.kind == "vendor" then
         lines[#lines + 1] = "Click: mark the nearest seller on your map."
+    elseif entry.cook and not SD:BestRank(entry) then
+        lines[#lines + 1] = "Without Cooking and the recipe: buy it at the Auction House."
+        lines[#lines + 1] = "Click: the steps to get it. At the Auction House: click to buy it."
     elseif entry.kind == "craft" then
-        lines[#lines + 1] = "Click: make more."
+        lines[#lines + 1] = entry.cook and "Click: cook more." or "Click: make more."
         lines[#lines + 1] = "At the Auction House: click to shop for the reagents."
     end
     Style.Tooltip(btn, SD:ItemName(item), lines)
@@ -206,19 +209,29 @@ function SD:LayoutHUD()
     end
     if not shopPlaced then order[#order + 1] = buttons.shop end
 
-    -- A grid: `columns` icons across (3 by default), further icons flow down in rows.
+    -- Two blocks, `columns` icons across (5 by default): everything else on top, the
+    -- poisons below, starting on their own row. More than fit flow down into new rows.
     local size, gap = hud.iconSize, hud.spacing
-    local cols = math.max(1, math.min(hud.columns or 3, #order))
-    local rows = math.max(1, math.ceil(#order / cols))
-    for i, b in ipairs(order) do
-        local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+    local cols = math.max(1, hud.columns or 5)
+    local row, col, widest = 0, 0, 0
+    local inPoisons = false
+    for _, b in ipairs(order) do
+        local poison = b.entry and b.entry.isPoison or false
+        if poison and not inPoisons then
+            inPoisons = true
+            if col > 0 then row, col = row + 1, 0 end
+        end
+        if col >= cols then row, col = row + 1, 0 end
         b:SetSize(size, size)
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", bar, "TOPLEFT", gap + col * (size + gap), -(gap + row * (size + gap)))
         b:Show()
+        col = col + 1
+        widest = math.max(widest, col)
     end
+    local rows = row + 1
     bar:SetScale(hud.scale)
-    bar:SetSize(cols * (size + gap) + gap, rows * (size + gap) + gap)
+    bar:SetSize(math.max(1, widest) * (size + gap) + gap, rows * (size + gap) + gap)
     bar:SetShown(#order > 0)
     handle:SetShown(not hud.locked)
     -- the Restock strip sits on top: above the drag strip, or above the bar when locked
@@ -236,7 +249,7 @@ function SD:RestockEntries()
     local list = {}
     for _, entry in ipairs(self:AllEntries()) do
         local usable = self:Available(entry) or (entry.key == "blinding" and self.db.hud.showBlinding)
-        if usable and entry.kind ~= "carry" and self:Shortfall(entry) > 0 then list[#list + 1] = entry end
+        if usable and self:Shortfall(entry) > 0 then list[#list + 1] = entry end
     end
     return list
 end
@@ -253,6 +266,9 @@ local function PaintRestock()
         restock.label:SetTextColor(1, 1, 1, 0.45)
     end
 end
+
+-- The bar's buttons as laid out (for tests).
+function SD:BarButtons() return order end
 
 -- The bar's buttons in order, by name (weapon16, flash, shop, instant, ...).
 function SD:BarOrder()

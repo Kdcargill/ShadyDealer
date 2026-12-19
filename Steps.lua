@@ -59,7 +59,9 @@ function SD:PlanSteps(entries)
             short = short - Bank(entry.kind == "craft" and self:EntryItem(entry) or entry.item, short)
         end
         if short > 0 then
-            if entry.kind == "vendor" then
+            if entry.kind == "vendor" or (entry.cook and not self:BestRank(entry)) then
+                -- Thistle Tea without Cooking and the recipe: buy the tea itself
+                -- (no vendor sells it, so it goes to the Auction House step)
                 direct[entry.item] = (direct[entry.item] or 0) + short
             elseif entry.kind == "craft" then
                 local known = self:BestRank(entry)
@@ -169,7 +171,7 @@ function SD:DescribeStep(step)
         local made, crafts = Made(step)
         local title = ("Make %d %s"):format(made, NameOf(step.entry))
         if made ~= crafts then title = title .. (" (%d crafts)"):format(crafts) end
-        return title, "In Poisons (opens when you click below)",
+        return title, ("In %s (opens when you click below)"):format(step.entry.cook and "Cooking" or "Poisons"),
             "One click per craft (the game requires it)."
     elseif step.kind == "learn" then
         local what = step.rank and self:ItemName(step.rank.item) or NameOf(step.entry)

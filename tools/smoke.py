@@ -343,14 +343,57 @@ SD:ResetSettings()
 -- open items (Dec 12): bar grid, highest rank, EllesmereUI poison reminder
 SD:LayoutHUD()
 local hud = SD.db.hud
-assert(hud.columns == 3, "3 icons per row by default")
-assert(ShadyDealerBar._w == 3 * (hud.iconSize + hud.spacing) + hud.spacing, "bar is 3 icons wide: " .. ShadyDealerBar._w)
+-- Dec 19: 5 across; everything else on top, the poisons on a row of their own below
+assert(hud.columns == 5, "5 icons per row by default")
 assert((ShadyDealerBar._h - hud.spacing) % (hud.iconSize + hud.spacing) == 0, "whole rows")
-assert(ShadyDealerBar._h > hud.iconSize + 2 * hud.spacing, "more icons flow down into a second row")
+assert(ShadyDealerBar._w <= 5 * (hud.iconSize + hud.spacing) + hud.spacing, "at most 5 icons wide: " .. ShadyDealerBar._w)
 assert(hud.point == "TOPLEFT" and hud.x == 100 and hud.y == 500, "saved by its top-left corner")
+local function Rows()
+    local top, low, firstPoisonX = -math.huge, math.huge, nil
+    local poisons, others = 0, 0
+    for _, b in ipairs(SD:BarButtons()) do
+        local y = b._pt[5]
+        if b.entry and b.entry.isPoison then
+            poisons = poisons + 1
+            low = math.min(low, -y); firstPoisonX = firstPoisonX or b._pt[4]
+            top = top
+        else
+            others = others + 1
+            top = math.max(top, -y)
+        end
+    end
+    return top, low, firstPoisonX, poisons, others
+end
+local top, low, px, np, no = Rows()
+assert(np > 0 and no > 0, "both kinds on the bar")
+assert(low > top and px == hud.spacing, "poisons start their own row, below the rest")
 hud.columns = 12; SD:LayoutHUD()
-assert(ShadyDealerBar._h == hud.iconSize + 2 * hud.spacing, "one row when it all fits")
-hud.columns = 3; SD:LayoutHUD()
+top, low, px = Rows()
+assert(low > top and px == hud.spacing and ShadyDealerBar._h == 2 * (hud.iconSize + hud.spacing) + hud.spacing,
+    "even with room for all: supplies on top, poisons below")
+hud.columns = 5; SD:LayoutHUD()
+-- all five poisons fill the bottom row
+do
+    local savedT = {}
+    local savedL = {}
+    for _, p in ipairs(SD.POISONS) do
+        savedT[p.key] = SD.db.targets[p.key]; SD.db.targets[p.key] = 10
+        savedL[p.key] = SD.char.learned[p.ranks[1].recipe]; SD.char.learned[p.ranks[1].recipe] = true
+    end
+    local savedLvl = LEVEL; LEVEL = 60
+    SD:LayoutHUD()
+    local _, _, _, n = Rows()
+    local ok = true
+    local y
+    for _, b in ipairs(SD:BarButtons()) do
+        if b.entry and b.entry.isPoison then y = y or b._pt[5]; ok = ok and b._pt[5] == y end
+    end
+    assert(n == 5 and ok, "five poisons in one row: " .. n)
+    LEVEL = savedLvl
+    for k, v in pairs(savedT) do SD.db.targets[k] = v end
+    for _, p in ipairs(SD.POISONS) do SD.char.learned[p.ranks[1].recipe] = savedL[p.key] end
+    SD:LayoutHUD()
+end
 -- poison buttons apply the highest rank you carry
 local savedBags = {}
 for k, v in pairs(BAGS) do savedBags[k] = v end
@@ -414,11 +457,11 @@ C_AddOns.IsAddOnLoaded = nil
 -- old saved settings: the plain "on" weapon alerts become automatic
 SD.db.schema = nil; SD.db.alertMissingPoison = true; SD.db.alertExpiring = false
 SD:InitDB()
-assert(SD.db.alertMissingPoison == nil and SD.db.alertExpiring == false and SD.db.schema == 5, "settings upgrade")
+assert(SD.db.alertMissingPoison == nil and SD.db.alertExpiring == false and SD.db.schema == 7, "settings upgrade")
 -- version 5: "low" moves from a quarter to half the target, unless it was changed on purpose
 SD.db.schema = 4; SD.db.warnPct = 25
 SD:InitDB()
-assert(SD.db.warnPct == 50 and SD.db.schema == 5, "low becomes half the target")
+assert(SD.db.warnPct == 50 and SD.db.schema == 7, "low becomes half the target")
 SD.db.schema = 4; SD.db.warnPct = 40
 SD:InitDB()
 assert(SD.db.warnPct == 40, "a chosen percentage is kept")
@@ -497,7 +540,7 @@ for k, v in pairs(savedBags2) do BAGS[k] = v end
 -- settings upgrade to version 3
 SD.db.schema = 2; SD.db.hud.showWeapons = true
 SD:InitDB()
-assert(SD.db.hud.showWeapons == nil and SD.db.schema == 5, "MH/OH setting upgrade")
+assert(SD.db.hud.showWeapons == nil and SD.db.schema == 7, "MH/OH setting upgrade")
 -- Dec 12 round 3: type a number into a slider's box
 do
     local W = SD.Style.Widgets
@@ -620,7 +663,6 @@ do
     assert(ShadyDealerRestock:IsShown(), "restock strip shown")
     local n = #SD:RestockEntries()
     assert(n > 0 and ShadyDealerRestock.label:GetText() == ("Restock (%d)"):format(n), "counts what's short: " .. tostring(ShadyDealerRestock.label:GetText()))
-    for _, e in ipairs(SD:RestockEntries()) do assert(e.kind ~= "carry", "no carry-only items") end
     ShadyDealerRestock._scripts.OnClick(ShadyDealerRestock, "LeftButton")
     assert(SD:StepsOpen() and ShadyDealerSteps.title:GetText() == "Restock everything", "click opens the guide for everything")
     -- Dec 17: the guide picks its stops from where you are, every click and every new zone
@@ -717,7 +759,7 @@ end
 do
     SD.db.schema = 3; SD.db.hud.iconSize = 34; SD.db.hud.spacing = 4
     SD:InitDB()
-    assert(SD.db.hud.iconSize == 30 and SD.db.hud.spacing == 2 and SD.db.schema == 5, "old default size -> compact")
+    assert(SD.db.hud.iconSize == 30 and SD.db.hud.spacing == 2 and SD.db.schema == 7, "old default size -> compact")
     SD.db.schema = 3; SD.db.hud.iconSize = 40
     SD:InitDB()
     assert(SD.db.hud.iconSize == 40, "a size you picked stays")
@@ -980,7 +1022,7 @@ do
     SD:InitDB()
     assert(SD.profileName == "Default", "first character fills Default")
     assert(SD.db.warnPct == 40 and SD.db.hud.x == 11, "old settings moved into the profile")
-    assert(SD.db.hud.iconSize == 30 and SD.db.schema == 5, "old profile upgraded")
+    assert(SD.db.hud.iconSize == 30 and SD.db.schema == 7, "old profile upgraded")
     assert(SD.char.learned[999] and ShadyDealerDB.warnPct == nil, "recipes stay per character, settings leave")
     assert(SD.global.prices[5140] == 12 and SD.db.prices == nil, "prices are account wide")
     -- a second old character: it joins Default, its own settings kept as a profile
@@ -1104,6 +1146,69 @@ do
     SD:SetAlertTextSize(16)
     UIParent._cx, UIParent._cy, f._cx, f._cy = nil, nil, nil, nil
     EllesmereUI.GetFontPath = savedPath
+end
+-- Dec 19: Thistle Tea: cooked with Cooking and the recipe, otherwise bought at the Auction House
+do
+    local tea = SD.BY_KEY.thistle
+    SD.db.targets.thistle = 5
+    BAGS[7676], BAGS[2452], BAGS[159] = 1, nil, nil
+    local savedSpell, savedInfo = IsPlayerSpell, C_TradeSkillUI.GetRecipeInfo
+    local savedLearned = SD.char.learned[9513]
+    SD.char.learned[9513] = nil
+    -- no Cooking, no recipe: buy 4 Thistle Tea at the Auction House, no cooking step
+    IsPlayerSpell = function(id) return savedSpell(id) end
+    assert(SD:Available(tea) and not SD:BestRank(tea), "tracked, but can't cook")
+    local steps = SD:PlanSteps({ tea })
+    local ah, cook, learn
+    for _, st in ipairs(steps) do
+        if st.kind == "auction" then ah = st end
+        if st.kind == "craft" then cook = st end
+        if st.kind == "learn" then learn = st end
+    end
+    assert(ah and ah.items[7676] == 4 and not ah.items[2452], "buy the tea itself at the Auction House")
+    assert(not cook and not learn, "no cooking or trainer step without Cooking")
+    assert(next(SD:ReagentsToBuy(tea)) == 7676, "Auction House click buys the tea")
+    -- the recipe alone isn't enough: Cooking too
+    SD.char.learned[9513] = true
+    assert(not SD:BestRank(tea), "recipe but no Cooking: still buy it")
+    -- Cooking and the recipe: Swiftthistle at the Auction House, water from a vendor, then cook 4
+    IsPlayerSpell = function(id) return id == 2550 or savedSpell(id) end
+    assert(SD:BestRank(tea), "Cooking and the recipe: can cook")
+    steps = SD:PlanSteps({ tea })
+    ah, cook = nil, nil
+    local water
+    for _, st in ipairs(steps) do
+        if st.kind == "auction" then ah = st end
+        if st.kind == "craft" then cook = st end
+        if st.kind == "vendor" and st.items[159] then water = st end
+    end
+    assert(ah and ah.items[2452] == 4 and not ah.items[7676], "Swiftthistle at the Auction House")
+    assert(water and water.items[159] == 4, "Refreshing Spring Water from a vendor")
+    assert(cook and cook.count == 4, "then cook 4")
+    local _, where = SD:DescribeStep(cook)
+    assert(where:find("Cooking"), "cooked in Cooking: " .. tostring(where))
+    -- not counted as a poison trainer rank, and doesn't hide the poison guess
+    for _, t in ipairs(SD:TrainableRanks()) do assert(t.entry ~= tea, "no trainer step for tea") end
+    -- schema 6: the old 0 (counted only) becomes 5; a number picked on purpose stays
+    SD.db.schema = 5; SD.db.targets.thistle = 0
+    SD:InitDB()
+    assert(SD.db.targets.thistle == 5 and SD.db.schema == 7, "tea target 0 -> 5")
+    SD.db.schema = 5; SD.db.targets.thistle = 12
+    SD:InitDB()
+    assert(SD.db.targets.thistle == 12, "a picked target stays")
+    -- schema 7: Wound and Mind-numbing start at 10 (were 0), the bar goes 3 -> 5 across
+    SD.db.schema = 6; SD.db.targets.wound = 0; SD.db.targets.numbing = 4; SD.db.hud.columns = 3
+    SD:InitDB()
+    assert(SD.db.targets.wound == 10 and SD.db.targets.numbing == 4 and SD.db.hud.columns == 5 and SD.db.schema == 7,
+        "wound 0 -> 10, a picked number stays, 5 across")
+    SD.db.schema = 6; SD.db.hud.columns = 7
+    SD:InitDB()
+    assert(SD.db.hud.columns == 7, "a picked width stays")
+    SD.db.hud.columns = 5
+    IsPlayerSpell, C_TradeSkillUI.GetRecipeInfo = savedSpell, savedInfo
+    SD.char.learned[9513] = savedLearned
+    SD.db.targets.thistle = 0
+    BAGS[7676] = nil
 end
 return table.concat(PRINTS, "\n")
 '''

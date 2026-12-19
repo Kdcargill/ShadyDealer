@@ -45,7 +45,7 @@ local DEFAULTS = {
         shown = true, locked = false, scale = 1, iconSize = 30, spacing = 2,
         -- showWeapons: the main/off hand poison icons. nil until you choose: then shown,
         -- unless EllesmereUI's buff reminders already remind you about weapon poisons.
-        showShop = true, showBlinding = true, showRestock = true, columns = 3,
+        showShop = true, showBlinding = true, showRestock = true, columns = 5,
         point = "CENTER", relPoint = "CENTER", x = 0, y = -220,
     },
 }
@@ -81,7 +81,7 @@ end
 -- SD.db is the profile in use, SD.char this character's own table.
 -------------------------------------------------------------------------------
 SD.DEFAULT_PROFILE = "Default"
-local SCHEMA = 5
+local SCHEMA = 7
 local CHAR_KEYS = { learned = true, lastRankAlert = true, lastRestockerNote = true, profilesMoved = true }
 
 -- Older settings, saved by earlier versions, brought up to date.
@@ -111,6 +111,22 @@ local function Upgrade(p)
     if p.schema < 5 then
         if p.warnPct == 25 then p.warnPct = nil end
         p.schema = 5
+    end
+    -- Version 6: Thistle Tea is a full supply now (cooked or bought), kept at 5,
+    -- unless a number was picked on purpose (it used to start at 0, counted only).
+    if p.schema < 6 then
+        if type(p.targets) == "table" and p.targets.thistle == 0 then p.targets.thistle = nil end
+        p.schema = 6
+    end
+    -- Version 7: Wound and Mind-numbing Poison are kept at 10 like Crippling (they
+    -- started at 0), and the bar is 5 icons across: the poisons get a row of their own.
+    if p.schema < 7 then
+        if type(p.targets) == "table" then
+            if p.targets.wound == 0 then p.targets.wound = nil end
+            if p.targets.numbing == 0 then p.targets.numbing = nil end
+        end
+        if type(p.hud) == "table" and p.hud.columns == 3 then p.hud.columns = nil end
+        p.schema = 7
     end
 end
 
@@ -316,8 +332,22 @@ end
 -- if not (profession data not loaded), we guess by level instead.
 function SD:RecipeDataKnown()
     for _, entry in ipairs(self:AllEntries()) do
-        for _, rank in ipairs(entry.ranks or {}) do
+        for _, rank in ipairs(not entry.cook and entry.ranks or {}) do
             if KnowsRecipe(rank) then return true end
+        end
+    end
+    return false
+end
+
+-- Does this character have Cooking?
+function SD:HasCooking()
+    for _, id in ipairs(self.COOKING_SPELLS) do
+        if IsPlayerSpell and IsPlayerSpell(id) then return true end
+    end
+    if GetNumSkillLines and GetSkillLineInfo then
+        local cooking = PROFESSIONS_COOKING or "Cooking"
+        for i = 1, GetNumSkillLines() do
+            if GetSkillLineInfo(i) == cooking then return true end
         end
     end
     return false
@@ -326,6 +356,12 @@ end
 -- The best rank this character can make.
 function SD:BestRank(entry)
     if not entry.ranks then return nil end
+    -- Thistle Tea: only with Cooking and the recipe, never guessed by level
+    if entry.cook then
+        local rank = entry.ranks[1]
+        if self:HasCooking() and KnowsRecipe(rank) then return rank, 1, true end
+        return nil
+    end
     for i = #entry.ranks, 1, -1 do
         if KnowsRecipe(entry.ranks[i]) then return entry.ranks[i], i, true end
     end
@@ -379,6 +415,7 @@ end
 
 -- Can this character use the entry at all yet (level, learned)?
 function SD:Available(entry)
+    if entry.cook then return true end   -- cook it, or buy it at the Auction House
     if entry.isPoison or entry.kind == "craft" then return self:BestRank(entry) ~= nil end
     if entry.spells then
         for _, id in ipairs(entry.spells) do
@@ -645,7 +682,15 @@ function SD:Craft(entry, fromSteps)
         self:OpenSteps({ entry })
         return
     end
-    if not rank then self:Print("You can't make " .. (entry.name or self:ItemName(entry.item)) .. " yet.") return end
+    local prof = entry.cook and "Cooking" or "Poisons"
+    if not rank then
+        if entry.cook then
+            self:Print(("You need Cooking and the %s recipe to make it. Buy it at the Auction House instead."):format(self:ItemName(entry.item)))
+        else
+            self:Print("You can't make " .. (entry.name or self:ItemName(entry.item)) .. " yet.")
+        end
+        return
+    end
     local can = self:CanCraftCount(rank)
     local name = self:ItemName(rank.item)
     if can == 0 then
@@ -665,20 +710,25 @@ function SD:Craft(entry, fromSteps)
     local what = items .. " " .. name .. ((rank.makes or 1) > 1 and (" (%d crafts)"):format(n) or "")
     local TS = C_TradeSkillUI
     if not (TS and TS.CraftRecipe) then
-        self:Print("Open your Poisons profession and make " .. what .. ".")
+        self:Print("Open your " .. prof .. " profession and make " .. what .. ".")
         return
     end
     local ready = TS.IsTradeSkillReady and TS.IsTradeSkillReady()
+    -- the right window: Poisons for poisons, Cooking for Thistle Tea
+    if ready and TS.GetTradeSkillLine then
+        local ok, line = pcall(TS.GetTradeSkillLine)
+        if ok and type(line) == "number" and line ~= (entry.skillLine or self.POISONS_SKILL_LINE) then ready = false end
+    end
     if not ready then
-        if TS.OpenTradeSkill then pcall(TS.OpenTradeSkill, self.POISONS_SKILL_LINE) end
-        self:Print("Opened Poisons. Click Craft again to make " .. what .. ".")
+        if TS.OpenTradeSkill then pcall(TS.OpenTradeSkill, entry.skillLine or self.POISONS_SKILL_LINE) end
+        self:Print("Opened " .. prof .. ". Click Craft again to make " .. what .. ".")
         return
     end
     local ok = pcall(TS.CraftRecipe, rank.recipe, n)
     if ok then
         self:Print(("Making %s. Moving cancels it."):format(what))
     else
-        self:Print("The game would not start that craft. Open Poisons and make " .. name .. " there.")
+        self:Print("The game would not start that craft. Open " .. prof .. " and make " .. name .. " there.")
     end
 end
 

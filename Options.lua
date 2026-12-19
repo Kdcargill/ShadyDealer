@@ -60,7 +60,11 @@ local function SupplyRow(W, parent, y, entry)
             right = { type = "labeledButton",
                       text = short > 0 and ("Need %d, reagents for %d"):format(short, can) or "Stocked",
                       buttonText = "Craft", onClick = function() SD:Craft(entry) end,
-                      tooltip = "Opens Poisons if needed, then makes what you are short. Each craft needs your click." }
+                      tooltip = ("Opens %s if needed, then makes what you are short. Each craft needs your click."):format(entry.cook and "Cooking" or "Poisons") }
+        elseif entry.cook then
+            right = { type = "labeledButton", text = "No Cooking recipe: buy it at the Auction House",
+                      buttonText = "Steps", onClick = function() SD:Craft(entry) end,
+                      tooltip = "Cook it yourself once you have Cooking and the Thistle Tea recipe (open Cooking once so ShadyDealer sees it). Until then the guide sends you to the Auction House for it." }
         else
             right = { type = "label", text = "Learn it from a rogue trainer" }
         end
@@ -320,7 +324,7 @@ Build["Settings:Tracker Bar"] = function(W, parent, y)
     }); y = y - h
     _, h = W:DualRow(parent, y, {
         type = "slider", text = "Icons per row", min = 1, max = 12, step = 1,
-        tooltip = "More icons than this flow down into new rows.",
+        tooltip = "Supplies and the vendor button go on top, the poisons on a row of their own below. More icons than this flow down into new rows.",
         getValue = function() return SD.db.hud.columns end,
         setValue = function(v) HudSet("columns", v) end,
     }, {

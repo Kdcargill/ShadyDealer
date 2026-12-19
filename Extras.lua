@@ -158,7 +158,7 @@ function SD:TrainableRanks()
     if not self:RecipeDataKnown() then return out end -- can't tell what you know yet
     local level = UnitLevel("player") or 1
     for _, entry in ipairs(self:AllEntries()) do
-        if entry.ranks and self:Target(entry) > 0 then
+        if entry.ranks and not entry.cook and self:Target(entry) > 0 then
             local _, knownIndex = self:BestRank(entry)
             knownIndex = knownIndex or 0
             for i = #entry.ranks, knownIndex + 1, -1 do
