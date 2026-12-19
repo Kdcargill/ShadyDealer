@@ -23,6 +23,7 @@ local function StepKey(step)
     if step.kind == "vendor" then return "v" .. step.place.npc end
     if step.kind == "auction" then return "ah" end
     if step.kind == "bank" then return "bank" end
+    if step.kind == "mail" then return "mail" end
     if step.kind == "learn" then return "learn" .. step.entry.key .. (step.rank and step.rank.recipe or "") end
     if step.entry then return step.kind .. step.entry.key end
     return step.kind
@@ -43,11 +44,14 @@ end
 -- the Auction House, then crafting. Each step:
 -- { kind = "vendor"|"auction"|"craft"|"learn"|"done", place, items, entry, count, key }
 function SD:PlanSteps(entries)
-    local steps, totals, direct, crafts, learn, bank = {}, {}, {}, {}, {}, {}
+    local steps, totals, direct, crafts, learn, bank, mail = {}, {}, {}, {}, {}, {}, {}
+    -- What's already yours: waiting in the mailbox first (Auction House buys), then the bank.
     local function Bank(id, want)
-        local n = math.min(want, math.max(0, self:BankCount(id) - (bank[id] or 0)))
+        local m = math.min(want, math.max(0, self:MailCount(id) - (mail[id] or 0)))
+        if m > 0 then mail[id] = (mail[id] or 0) + m end
+        local n = math.min(want - m, math.max(0, self:BankCount(id) - (bank[id] or 0)))
         if n > 0 then bank[id] = (bank[id] or 0) + n end
-        return n
+        return m + n
     end
     -- a better rank at the trainer: learn it first, and buy reagents for it
     local upgrade = {}
@@ -89,6 +93,9 @@ function SD:PlanSteps(entries)
     local trainer = self:NearestNPC(self.TRAINERS)
     for _, l in ipairs(learn) do
         steps[#steps + 1] = { kind = "learn", entry = l.entry, rank = l.rank, place = trainer }
+    end
+    if next(mail) then
+        steps[#steps + 1] = { kind = "mail", items = mail }
     end
     if next(bank) then
         steps[#steps + 1] = { kind = "bank", place = self:NearestNPC(self.BANKERS), items = bank }
@@ -167,6 +174,9 @@ function SD:DescribeStep(step)
         local who, where
         if p then who, where = self:DescribeVendor(p) end
         return p and ("Go to the bank: " .. who) or "Go to a bank", where, "Take out: " .. ItemsText(step.items)
+    elseif step.kind == "mail" then
+        return "Go to a mailbox", "It's waiting in your mail (Auction House buys arrive there)",
+            "Take out: " .. ItemsText(step.items)
     elseif step.kind == "craft" then
         local made, crafts = Made(step)
         local title = ("Make %d %s"):format(made, NameOf(step.entry))
@@ -190,6 +200,7 @@ local function ShortTitle(step)
     if step.kind == "craft" then return ("Make %d %s"):format((Made(step)), NameOf(step.entry)) end
     if step.kind == "learn" then return "Learn " .. (step.rank and SD:ItemName(step.rank.item) or NameOf(step.entry)) end
     if step.kind == "bank" then return ("Take %s from your bank"):format(ItemsText(step.items)) end
+    if step.kind == "mail" then return ("Take %s from your mailbox"):format(ItemsText(step.items)) end
     return "All set"
 end
 

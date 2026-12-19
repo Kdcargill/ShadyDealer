@@ -2,6 +2,11 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-19
+
+### Fixed
+- Things you bought at the Auction House count while they wait in your mailbox. The guide shows a "Take ... from your mailbox" step instead of sending you back to buy them, and moves on to the next step once they're in your bags. ShadyDealer counts each purchase when the game confirms it (Buy Now on stacks, a buyout of a single auction, or a buyout in the classic Auction House window), says so in chat, and reads your mail whenever a mailbox is open (cash-on-delivery mail isn't counted until you pay).
+
 ## [1.3.0] - 2026-12-19
 
 ### Added

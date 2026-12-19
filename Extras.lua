@@ -1,5 +1,7 @@
 -- ShadyDealer: working with the rest of your setup.
 --   Bank and alts   your own bank counts toward targets (the guide adds a bank step);
+--   Mailbox         what waits in your mail (Auction House buys arrive there) counts too:
+--                   the guide adds a mailbox step instead of buying it again;
 --                   Syndicator, when installed, tells what your other characters hold.
 --   Restocker       when it restocks the same items, ShadyDealer buys only the rest.
 --   Prices          what a vendor charges (learned at vendors, or from Auctionator's
@@ -19,6 +21,171 @@ function SD:BankCount(itemID)
     if self.db.useBank == false then return 0 end
     local all = GetItemCount(itemID, true, false) or 0
     return math.max(0, all - self:Count(itemID))
+end
+
+-------------------------------------------------------------------------------
+-- Mailbox
+-------------------------------------------------------------------------------
+-- What's waiting in your mailbox. The game only lists mail while a mailbox is open,
+-- so ShadyDealer reads it then (MAIL_SHOW to MAIL_CLOSED, even if a mail addon hides
+-- the mail window), and adds what you buy at the Auction House the moment the game
+-- says the purchase went through: it arrives by mail.
+local mailOpen = false
+
+function SD:MailCount(itemID)
+    local mail = self.char and self.char.mail
+    return mail and mail[itemID] or 0
+end
+
+function SD:MailboxOpen()
+    return mailOpen or (MailFrame and MailFrame:IsShown()) or false
+end
+
+-- The item in one attachment slot: itemID and count. Newer clients return
+-- name, itemID, texture, count; older ones name, texture, count (the link has the ID).
+local function Attachment(i, a)
+    local link = GetInboxItemLink and GetInboxItemLink(i, a)
+    local id = link and tonumber(link:match("item:(%d+)"))
+    local _, second, third, fourth = GetInboxItem(i, a)
+    if not id and type(second) == "number" then id = second end
+    if not id then return nil end
+    local count = (second == id) and fourth or third
+    return id, tonumber(count) or 1
+end
+
+function SD:ScanMail()
+    if not (self.char and GetInboxNumItems and GetInboxItem and self:MailboxOpen()) then return end
+    local mail = {}
+    for i = 1, GetInboxNumItems() or 0 do
+        -- cash on delivery: not yours until you pay for it
+        local cod = GetInboxHeaderInfo and select(6, GetInboxHeaderInfo(i))
+        if not cod or cod == 0 then
+            for a = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
+                local id, n = Attachment(i, a)
+                if id then mail[id] = (mail[id] or 0) + n end
+            end
+        end
+    end
+    local old, changed = self.char.mail or {}, false
+    for id, n in pairs(mail) do if old[id] ~= n then changed = true end end
+    for id in pairs(old) do if not mail[id] then changed = true end end
+    self.char.mail = mail
+    if changed then self:Changed("bags") end
+end
+
+-- Something you just bought at the Auction House: on its way to your mailbox.
+function SD:AddToMail(itemID, n)
+    if not (self.char and itemID and n and n > 0) then return end
+    if self:MailboxOpen() then return end   -- the mailbox read counts it
+    self.char.mail = self.char.mail or {}
+    self.char.mail[itemID] = (self.char.mail[itemID] or 0) + n
+    if self.TrackedItem and self:TrackedItem(itemID) then
+        self:Print(("Bought %d %s: waiting in your mailbox."):format(n, self:ItemName(itemID)))
+    end
+    self:Changed("bags")
+end
+
+-- Is itemID something ShadyDealer counts (a supply, a poison or a reagent)?
+function SD:TrackedItem(itemID)
+    if self.REAGENT_SET[itemID] then return true end
+    for _, entry in ipairs(self:AllEntries()) do
+        if entry.item == itemID then return true end
+        for _, r in ipairs(entry.ranks or {}) do
+            if r.item == itemID then return true end
+            for reagent in pairs(r.reagents or {}) do if reagent == itemID then return true end end
+        end
+    end
+    return false
+end
+
+do
+    local commodity     -- the stackable purchase you confirmed, until the game answers
+    local auctions = {} -- [auctionID] = { item, qty }: a single auction bought outright
+    local won = {}      -- classic Auction House: buyouts waiting for "You won an auction for ..."
+    local hooked = {}
+
+    local function Hook(tbl, name, key, fn)
+        if hooked[key] or not (hooksecurefunc and tbl and tbl[name]) then return end
+        hooked[key] = true
+        hooksecurefunc(tbl, name, fn)
+    end
+
+    -- Watch the Auction House's buy buttons (once the game has its Auction House API).
+    function SD:HookAuctionPurchases()
+        local AH = C_AuctionHouse
+        -- Buy Now on stackable goods: counted when you confirm the price
+        Hook(AH, "ConfirmCommoditiesPurchase", "commodity", function(itemID, qty)
+            commodity = { item = itemID, qty = qty }
+        end)
+        -- Buyout of a single auction (a bid alone isn't counted: you may be outbid)
+        Hook(AH, "PlaceBid", "bid", function(auctionID, bid)
+            pcall(function()
+                local info = AH.GetAuctionInfoByID and AH.GetAuctionInfoByID(auctionID)
+                local key = info and info.itemKey
+                local buyout = info and info.buyoutAmount
+                if key and key.itemID and buyout and buyout > 0 and bid and bid >= buyout then
+                    auctions[auctionID] = { item = key.itemID, qty = info.quantity or 1 }
+                end
+            end)
+        end)
+        -- The classic Auction House window
+        if not hooked.classic and hooksecurefunc and PlaceAuctionBid and GetAuctionItemInfo then
+            hooked.classic = true
+            hooksecurefunc("PlaceAuctionBid", function(listType, index, bid)
+                local name, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = GetAuctionItemInfo(listType, index)
+                if name and itemID and buyout and buyout > 0 and bid and bid >= buyout then
+                    won[#won + 1] = { name = name, item = itemID, qty = count or 1 }
+                end
+            end)
+        end
+    end
+    SD:HookAuctionPurchases()
+
+    local soon = false
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+                         "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASED", "COMMODITY_PURCHASE_FAILED",
+                         "AUCTION_HOUSE_PURCHASE_COMPLETED", "CHAT_MSG_SYSTEM" }) do
+        ev:RegisterEvent(e)
+    end
+    ev:SetScript("OnEvent", function(_, event, a1, a2)
+        if event == "MAIL_SHOW" then
+            mailOpen = true
+            C_Timer.After(0.5, function() SD:ScanMail() end)   -- the inbox fills in a moment later
+        elseif event == "MAIL_CLOSED" then
+            mailOpen = false
+        elseif event == "MAIL_INBOX_UPDATE" then
+            if soon then return end                             -- it comes in bursts: read once
+            soon = true
+            C_Timer.After(0.2, function() soon = false; SD:ScanMail() end)
+        elseif event == "AUCTION_HOUSE_SHOW" then
+            SD:HookAuctionPurchases()
+        elseif event == "AUCTION_HOUSE_CLOSED" then
+            wipe(auctions); wipe(won)
+        -- clients differ in which of these two they send: the first one counts it, once
+        elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
+            if commodity then SD:AddToMail(commodity.item, commodity.qty) end
+            commodity = nil
+        elseif event == "COMMODITY_PURCHASED" then
+            if commodity and (a1 == nil or a1 == commodity.item) then SD:AddToMail(commodity.item, a2 or commodity.qty) end
+            commodity = nil
+        elseif event == "COMMODITY_PURCHASE_FAILED" then
+            commodity = nil
+        elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
+            local b = auctions[a1]
+            auctions[a1] = nil
+            if b then SD:AddToMail(b.item, b.qty) end
+        elseif event == "CHAT_MSG_SYSTEM" then
+            if #won == 0 or not ERR_AUCTION_WON_S or type(a1) ~= "string" then return end
+            for i, w in ipairs(won) do
+                if a1 == ERR_AUCTION_WON_S:format(w.name) then
+                    table.remove(won, i)
+                    SD:AddToMail(w.item, w.qty)
+                    return
+                end
+            end
+        end
+    end)
 end
 
 local function Loaded(name)

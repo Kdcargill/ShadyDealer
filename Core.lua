@@ -82,7 +82,7 @@ end
 -------------------------------------------------------------------------------
 SD.DEFAULT_PROFILE = "Default"
 local SCHEMA = 7
-local CHAR_KEYS = { learned = true, lastRankAlert = true, lastRestockerNote = true, profilesMoved = true }
+local CHAR_KEYS = { learned = true, lastRankAlert = true, lastRestockerNote = true, profilesMoved = true, mail = true }
 
 -- Older settings, saved by earlier versions, brought up to date.
 local function Upgrade(p)
@@ -164,6 +164,7 @@ function SD:InitDB()
         char.profilesMoved = true
     end
     char.learned = char.learned or {}
+    char.mail = char.mail or {}       -- what waits in the mailbox (Extras.lua)
 
     local name = g.chars[key]
     if not (name and g.profiles[name]) then name = self.DEFAULT_PROFILE; g.chars[key] = nil end
@@ -448,7 +449,7 @@ function SD:ShoppingList()
         local short = self:Available(entry) and self:Shortfall(entry) or 0
         -- finished ones waiting in your bank don't need making
         if short > 0 and entry.kind == "craft" and self.BankCount then
-            short = math.max(0, short - self:BankCount(self:EntryItem(entry)))
+            short = math.max(0, short - self:BankCount(self:EntryItem(entry)) - self:MailCount(self:EntryItem(entry)))
         end
         if short > 0 then
             if entry.kind == "vendor" then
@@ -468,6 +469,7 @@ function SD:ShoppingList()
     for itemID, n in pairs(want) do
         -- what's in your bags (reagents) and your bank counts
         local need = n - (SD.REAGENT_SET[itemID] and self:Count(itemID) or 0) - (self.BankCount and self:BankCount(itemID) or 0)
+            - (self.MailCount and self:MailCount(itemID) or 0)
         if need > 0 then list[itemID] = need end
     end
     return list

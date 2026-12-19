@@ -1210,6 +1210,90 @@ do
     SD.db.targets.thistle = 0
     BAGS[7676] = nil
 end
+-- Dec 19: Auction House buys wait in the mailbox: the guide says take them out, then moves on
+do
+    local tea = SD.BY_KEY.thistle
+    local savedSpell = IsPlayerSpell
+    IsPlayerSpell = function(id) return id == 2550 or savedSpell(id) end
+    local savedLearned = SD.char.learned[9513]
+    SD.char.learned[9513] = true
+    SD.db.targets.thistle = 5
+    BAGS[7676], BAGS[2452], BAGS[159] = 1, nil, 4
+    SD.char.mail = {}
+    -- the Buy Now goes through: 4 Swiftthistle on the way by mail
+    local savedHook, savedAH = hooksecurefunc, C_AuctionHouse
+    hooksecurefunc = function(t, k, f)
+        local o = t[k]
+        t[k] = function(...) local r = o(...); f(...); return r end
+    end
+    C_AuctionHouse = { ConfirmCommoditiesPurchase = function() return true end, PlaceBid = function() end,
+        GetAuctionInfoByID = function(id) return { itemKey = { itemID = 159 }, buyoutAmount = 50, quantity = 2 } end }
+    SD:HookAuctionPurchases()
+    -- a confirmed Buy Now that the game turns down isn't counted
+    C_AuctionHouse.ConfirmCommoditiesPurchase(2452, 4)
+    FireEvent("COMMODITY_PURCHASE_FAILED")
+    FireEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    assert(SD:MailCount(2452) == 0, "failed buy: nothing in the mail")
+    -- clients send one of two events when it goes through; counted once either way
+    C_AuctionHouse.ConfirmCommoditiesPurchase(2452, 4)
+    FireEvent("COMMODITY_PURCHASED", 2452, 4)
+    assert(SD:MailCount(2452) == 4, "COMMODITY_PURCHASED counts it: " .. SD:MailCount(2452))
+    FireEvent("COMMODITY_PURCHASE_SUCCEEDED")
+    assert(SD:MailCount(2452) == 4, "bought: in the mail, counted once: " .. SD:MailCount(2452))
+    assert(PRINTS[#PRINTS]:find("waiting in your mailbox"), "says it's in the mail: " .. tostring(PRINTS[#PRINTS]))
+    -- a single auction bought outright counts when the purchase completes; a lower bid doesn't
+    C_AuctionHouse.PlaceBid(77, 10)
+    FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 77)
+    assert(SD:MailCount(159) == 0, "a bid isn't a buy")
+    C_AuctionHouse.PlaceBid(78, 50)
+    FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 78)
+    assert(SD:MailCount(159) == 2, "buyout counted")
+    SD.char.mail[159] = nil
+    -- the inbox updating while no mailbox is open doesn't wipe it
+    local savedNum0, savedItem0 = GetInboxNumItems, GetInboxItem
+    GetInboxNumItems, GetInboxItem = function() return 0 end, function() end
+    FireEvent("MAIL_INBOX_UPDATE")
+    assert(SD:MailCount(2452) == 4, "closed mailbox: kept")
+    GetInboxNumItems, GetInboxItem = savedNum0, savedItem0
+    local steps = SD:PlanSteps({ tea })
+    local mailStep
+    for _, st in ipairs(steps) do
+        if st.kind == "mail" then mailStep = st end
+        assert(not (st.kind == "auction" and st.items[2452]), "not bought again")
+    end
+    assert(mailStep and mailStep.items[2452] == 4, "a mailbox step")
+    local title = SD:DescribeStep(mailStep)
+    assert(title == "Go to a mailbox", "mailbox step title: " .. tostring(title))
+    -- opening the mailbox reads what's really there
+    local inbox = { { 2452, 6 }, { 2452, 9, cod = 500 } }
+    local savedNum, savedItem, savedHead = GetInboxNumItems, GetInboxItem, GetInboxHeaderInfo
+    GetInboxNumItems = function() return #inbox end
+    GetInboxItem = function(i, a) local m = inbox[i]; if m and a == 1 then return "x", m[1], nil, m[2] end end
+    GetInboxHeaderInfo = function(i) local m = inbox[i]; return nil, nil, nil, nil, nil, m and m.cod or 0 end
+    FireEvent("MAIL_SHOW")
+    assert(SD:MailCount(2452) == 6, "mailbox read when opened (cash on delivery left out): " .. SD:MailCount(2452))
+    -- take it out: the guide ticks the mailbox step off and moves on
+    SD:OpenSteps({ tea }, "Restock Thistle Tea")
+    assert(SD:CurrentSteps()[1].kind == "mail", "first: the mailbox")
+    inbox = {}
+    BAGS[2452] = 6
+    FireEvent("MAIL_INBOX_UPDATE")
+    FireEvent("MAIL_CLOSED")
+    SD:RefreshSteps()
+    local now, done = SD:CurrentSteps()
+    assert(SD:MailCount(2452) == 0 and now[1].kind == "craft", "taken out: on to cooking, got " .. now[1].kind)
+    local ticked = false
+    for _, d in ipairs(done) do if d.title:find("mailbox") then ticked = true end end
+    assert(ticked, "mailbox step ticked off")
+    SD:CloseSteps()
+    GetInboxNumItems, GetInboxItem, GetInboxHeaderInfo = savedNum, savedItem, savedHead
+    hooksecurefunc, C_AuctionHouse = savedHook, savedAH
+    IsPlayerSpell = savedSpell
+    SD.char.learned[9513] = savedLearned
+    SD.char.mail = {}
+    SD.db.targets.thistle = 0
+    BAGS[7676], BAGS[2452], BAGS[159] = nil, nil, nil
+end
 return table.concat(PRINTS, "\n")
 '''
 out = lua.execute(TEST)
