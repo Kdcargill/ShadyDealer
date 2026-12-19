@@ -433,6 +433,44 @@ C_TradeSkillUI.CraftRecipe = function(recipe, n) crafted = recipe end
 for reagent, per in pairs(deadly.ranks[2].reagents) do BAGS[reagent] = per * 5 end
 SD:Craft(deadly, true)
 assert(crafted == deadly.ranks[2].recipe, "crafts the highest rank: " .. tostring(crafted))
+-- Dec 19: Cooking open: a poison switches the window to Poisons instead of crafting there
+do
+    local open, opened = { professionID = 185, professionName = "Cooking" }, nil
+    local savedBase, savedByRecipe, savedOpen = C_TradeSkillUI.GetBaseProfessionInfo,
+        C_TradeSkillUI.GetProfessionInfoByRecipeID, C_TradeSkillUI.OpenTradeSkill
+    C_TradeSkillUI.GetBaseProfessionInfo = function() return open end
+    C_TradeSkillUI.GetProfessionInfoByRecipeID = function(id)
+        if id == 9513 then return { professionID = 185, professionName = "Cooking" } end
+        return { professionID = 40, professionName = "Poisons" }
+    end
+    C_TradeSkillUI.OpenTradeSkill = function(line) opened = line end
+    crafted = nil
+    SD:Craft(deadly, true)
+    assert(not crafted and opened == 40, "Cooking open: opens Poisons, no craft: " .. tostring(opened))
+    assert(PRINTS[#PRINTS]:find("Opened Poisons"), "says so: " .. tostring(PRINTS[#PRINTS]))
+    -- Poisons now open: it crafts
+    open = { professionID = 40, professionName = "Poisons" }
+    SD:Craft(deadly, true)
+    assert(crafted == deadly.ranks[2].recipe, "Poisons open: crafts")
+    -- Thistle Tea with Poisons open: switches to Cooking
+    local tea = SD.BY_KEY.thistle
+    local savedSpell = IsPlayerSpell
+    IsPlayerSpell = function(id) return id == 2550 or savedSpell(id) end
+    SD.char.learned[9513] = true
+    SD.db.targets.thistle = 5
+    BAGS[2452], BAGS[159] = 5, 5
+    crafted, opened = nil, nil
+    SD:Craft(tea, true)
+    assert(not crafted and opened == 185, "Poisons open: tea opens Cooking: " .. tostring(opened))
+    open = { professionID = 185, professionName = "Cooking" }
+    SD:Craft(tea, true)
+    assert(crafted == 9513, "Cooking open: cooks the tea")
+    IsPlayerSpell = savedSpell
+    SD.char.learned[9513] = nil
+    SD.db.targets.thistle = 0
+    C_TradeSkillUI.GetBaseProfessionInfo, C_TradeSkillUI.GetProfessionInfoByRecipeID, C_TradeSkillUI.OpenTradeSkill =
+        savedBase, savedByRecipe, savedOpen
+end
 C_TradeSkillUI.CraftRecipe = savedCraft
 for k in pairs(BAGS) do BAGS[k] = nil end
 for k, v in pairs(savedBags) do BAGS[k] = v end

@@ -672,6 +672,38 @@ function SD:CanCraftCount(rank)
     return n == math.huge and 0 or n
 end
 
+-- Is the profession window that's open the one that makes `rank`? Forever's
+-- C_TradeSkillUI.GetBaseProfessionInfo names the open profession and
+-- GetProfessionInfoByRecipeID the recipe's; older clients name it in GetTradeSkillLine().
+-- true when it can't tell (then the craft just tries).
+function SD:ProfessionOpenFor(entry, rank)
+    local TS = C_TradeSkillUI
+    local want = entry.cook and "Cooking" or "Poisons"
+    local line = entry.skillLine or self.POISONS_SKILL_LINE
+    local okBase, base = false, nil
+    if TS and TS.GetBaseProfessionInfo then okBase, base = pcall(TS.GetBaseProfessionInfo) end
+    if okBase and type(base) == "table" and (base.professionID or base.professionName) then
+        -- what the recipe belongs to, from the game; else the names and IDs ShadyDealer knows
+        local ids, names = { [line] = true }, { [want] = true }
+        if TS.GetProfessionInfoByRecipeID and rank then
+            local ok, info = pcall(TS.GetProfessionInfoByRecipeID, rank.recipe)
+            if ok and type(info) == "table" then
+                for _, k in ipairs({ "professionID", "parentProfessionID" }) do if info[k] then ids[info[k]] = true end end
+                for _, k in ipairs({ "professionName", "parentProfessionName" }) do if info[k] then names[info[k]] = true end end
+            end
+        end
+        return (base.professionID and ids[base.professionID]) or (base.professionName and names[base.professionName]) or false
+    end
+    if GetTradeSkillLine then
+        local name = GetTradeSkillLine()
+        if type(name) == "string" and name ~= "" and name ~= "UNKNOWN" then
+            local other = entry.cook and (PROFESSIONS_COOKING or "Cooking") or "Poisons"
+            return name == want or name == other
+        end
+    end
+    return true
+end
+
 -- fromSteps: clicked in the step-by-step guide (don't open the guide again).
 function SD:Craft(entry, fromSteps)
     self:ScanRecipes()
@@ -717,13 +749,14 @@ function SD:Craft(entry, fromSteps)
     end
     local ready = TS.IsTradeSkillReady and TS.IsTradeSkillReady()
     -- the right window: Poisons for poisons, Cooking for Thistle Tea
-    if ready and TS.GetTradeSkillLine then
-        local ok, line = pcall(TS.GetTradeSkillLine)
-        if ok and type(line) == "number" and line ~= (entry.skillLine or self.POISONS_SKILL_LINE) then ready = false end
-    end
+    if ready and not self:ProfessionOpenFor(entry, rank) then ready = false end
     if not ready then
-        if TS.OpenTradeSkill then pcall(TS.OpenTradeSkill, entry.skillLine or self.POISONS_SKILL_LINE) end
-        self:Print("Opened " .. prof .. ". Click Craft again to make " .. what .. ".")
+        local opened = TS.OpenTradeSkill and pcall(TS.OpenTradeSkill, entry.skillLine or self.POISONS_SKILL_LINE)
+        if opened then
+            self:Print("Opened " .. prof .. ". Click Craft again to make " .. what .. ".")
+        else
+            self:Print("Open " .. prof .. " from your spellbook, then click Craft again to make " .. what .. ".")
+        end
         return
     end
     local ok = pcall(TS.CraftRecipe, rank.recipe, n)
