@@ -2,6 +2,11 @@
 
 All notable changes to ShadyDealer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- The Blinding Powder icon only shows on the tracker bar once you know Blind, and Blinding Powder isn't counted in Restock before then.
+
 ## [1.3.2] - 2026-12-19
 
 Everything from tonight in one release (1.3.0 and 1.3.1 were withdrawn and folded in here).

@@ -427,6 +427,18 @@ function SD:Available(entry)
     return true
 end
 
+-- Does this character know a spell that uses the entry (Blind for Blinding Powder)?
+-- Entries with no such spell count as known. If the game can't say, assume yes.
+function SD:KnowsEntrySpell(entry)
+    if not entry.spells then return true end
+    local known = IsPlayerSpell or IsSpellKnown
+    if not known then return true end
+    for _, id in ipairs(entry.spells) do
+        if known(id) then return true end
+    end
+    return false
+end
+
 function SD:AllEntries()
     local list = {}
     for _, s in ipairs(self.SUPPLIES) do list[#list + 1] = s end

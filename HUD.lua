@@ -190,9 +190,12 @@ function SD:LayoutHUD()
             order[#order + 1] = buttons.shop
             shopPlaced = true
         end
-        -- Blinding Powder shows (if switched on) even before you learn it, to shop for Fadeleaf.
+        -- Blinding Powder shows (if switched on) once you know Blind, even before you learn
+        -- the recipe, to shop for Fadeleaf. Without Blind it stays hidden.
         local show = self:Target(entry) > 0 and self:Available(entry)
-        if entry.key == "blinding" then show = hud.showBlinding and self:Target(entry) > 0 end
+        if entry.key == "blinding" then
+            show = hud.showBlinding and self:Target(entry) > 0 and self:KnowsEntrySpell(entry)
+        end
         if show then
             local b = buttons[entry.key]
             if not b then
@@ -248,7 +251,8 @@ end
 function SD:RestockEntries()
     local list = {}
     for _, entry in ipairs(self:AllEntries()) do
-        local usable = self:Available(entry) or (entry.key == "blinding" and self.db.hud.showBlinding)
+        local usable = self:Available(entry)
+            or (entry.key == "blinding" and self.db.hud.showBlinding and self:KnowsEntrySpell(entry))
         if usable and self:Shortfall(entry) > 0 then list[#list + 1] = entry end
     end
     return list

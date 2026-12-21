@@ -540,6 +540,21 @@ hud.showWeapons = nil
 assert(SD:Available(blind) == false, "blinding recipe not learned here")
 SD:LayoutHUD()
 assert(SD:Target(blind) == 10, "blinding target")
+local function blindOnBar()
+    for _, b in ipairs(SD:BarButtons()) do if b.entry == blind then return true end end
+    return false
+end
+assert(blindOnBar(), "Blinding Powder on the bar when Blind is known")
+-- without Blind, no Blinding Powder icon and it isn't counted for Restock
+do
+    local savedSpell = IsPlayerSpell
+    IsPlayerSpell = function(id) return id ~= 2094 and savedSpell(id) end
+    SD:LayoutHUD()
+    assert(not blindOnBar(), "no Blinding Powder icon without Blind")
+    for _, e in ipairs(SD:RestockEntries()) do assert(e ~= blind, "no Blinding Powder restock without Blind") end
+    IsPlayerSpell = savedSpell
+    SD:LayoutHUD()
+end
 -- at the Auction House: open the Fadeleaf buy page with the amount filled in
 local selected, qtySet
 local buyFrame = CreateFrame("Frame")
