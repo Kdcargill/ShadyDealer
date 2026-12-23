@@ -4,6 +4,9 @@ All notable changes to ShadyDealer. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Added
+- The guide's bank step takes the items out for you: open the bank with the guide open and exactly the amounts it lists move to your bags, splitting stacks when needed. The step also has a Take it out button while the bank is open. Turn it off with "Take supplies out of my bank" under Bank, Alts and Prices.
+
 ## [1.3.3] - 2026-12-22
 
 ### Fixed

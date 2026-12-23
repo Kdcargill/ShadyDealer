@@ -201,7 +201,12 @@ Build["Vendors:Auto Buy"] = function(W, parent, y)
         tooltip = "With Auctionator's prices, when the guide sends you to the Auction House anyway (for Fadeleaf), anything that costs less there than at a vendor is bought there too. It never adds an Auction House trip just to save a little. Vendor prices are learned when you visit vendors.",
         getValue = function() return SD.db.preferCheaper ~= false end,
         setValue = function(v) Set("preferCheaper", v) end,
-    }, Blank()); y = y - h
+    }, {
+        type = "toggle", text = "Take supplies out of my bank",
+        tooltip = "Open the bank while the step-by-step guide has a bank step, and ShadyDealer moves exactly what the step lists into your bags. Off: click Take it out on the step instead.",
+        getValue = function() return SD.db.takeFromBank ~= false end,
+        setValue = function(v) Set("takeFromBank", v) end,
+    }); y = y - h
     _, h = W:SectionHeader(parent, "Finding a Vendor", y); y = y - h
     _, h = W:DualRow(parent, y, {
         type = "toggle", text = "Step-by-step guide",

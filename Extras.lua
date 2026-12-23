@@ -1,5 +1,6 @@
 -- ShadyDealer: working with the rest of your setup.
---   Bank and alts   your own bank counts toward targets (the guide adds a bank step);
+--   Bank and alts   your own bank counts toward targets (the guide adds a bank step,
+--                   and takes its items out when you open the bank);
 --   Mailbox         what waits in your mail (Auction House buys arrive there) counts too:
 --                   the guide adds a mailbox step instead of buying it again;
 --                   Syndicator, when installed, tells what your other characters hold.
@@ -21,6 +22,178 @@ function SD:BankCount(itemID)
     if self.db.useBank == false then return 0 end
     local all = GetItemCount(itemID, true, false) or 0
     return math.max(0, all - self:Count(itemID))
+end
+
+-------------------------------------------------------------------------------
+-- Taking the guide's bank items out
+-------------------------------------------------------------------------------
+-- One move at a time: the next starts only once the game has finished the last,
+-- and each is sized from what your bags hold then, so you get the exact number.
+local bankOpen = false
+local taking        -- { goals = { { id, want, goal } }, move, tries, took }
+local POLL, MAX_POLLS = 0.1, 40
+
+function SD:IsBankOpen() return bankOpen end
+
+-- The bags that make up your bank. WoW Forever and newer clients have bank tabs
+-- (there -1 is the keyring); older ones the bank itself (-1) and its bag slots.
+local function BankBags()
+    local index = Enum and Enum.BagIndex or {}
+    local bags = {}
+    for i = 1, 9 do bags[#bags + 1] = index["CharacterBankTab_" .. i] end
+    if #bags == 0 then
+        bags[1] = -1
+        local first = (NUM_BAG_SLOTS or 4) + 1
+        for bag = first, first + (NUM_BANKBAGSLOTS or 7) - 1 do bags[#bags + 1] = bag end
+    end
+    return bags
+end
+
+local function SlotLocked(bag, slot)
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    return info and info.isLocked or false
+end
+
+-- The bank stack to take from: the smallest that covers it, else the biggest.
+local function BankStack(id, need)
+    local best
+    for _, bag in ipairs(BankBags()) do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID == id and not info.isLocked then
+                local n = info.stackCount or 1
+                local better = not best or (n >= need and (best.count < need or n < best.count))
+                    or (n < need and best.count < need and n > best.count)
+                if better then best = { bag = bag, slot = slot, count = n } end
+            end
+        end
+    end
+    return best
+end
+
+-- Where up to n of an item fit in your bags, and how many: a stack with room for
+-- all of it, else an empty slot, else a stack with room for some.
+local function BagSpace(id, n)
+    local maxStack = C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(id) or 1
+    local empty, partial
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        local _, family = C_Container.GetContainerNumFreeSlots(bag)
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if not info then
+                -- not in special bags (herbs, enchanting): they may refuse it
+                if not empty and (family or 0) == 0 then empty = { bag = bag, slot = slot, count = n } end
+            elseif info.itemID == id and not info.isLocked then
+                local room = maxStack - (info.stackCount or 1)
+                if room >= n then return { bag = bag, slot = slot, count = n } end
+                if room > 0 and not partial then partial = { bag = bag, slot = slot, count = room } end
+            end
+        end
+    end
+    return empty or partial
+end
+
+-- Done, or stopped: say what came out, and why it stopped if it did.
+local function Finish(problem)
+    local t = taking
+    taking = nil
+    if not t then return end
+    local took = {}
+    for _, g in ipairs(t.goals) do
+        local n = math.min(g.want, SD:Count(g.id) - (g.goal - g.want))
+        if n > 0 then took[#took + 1] = ("%d %s"):format(n, SD:ItemName(g.id)) end
+    end
+    if #took > 0 then SD:Print("Took " .. table.concat(took, ", ") .. " out of your bank.") end
+    if problem then SD:Print(problem) end
+end
+
+local function TakeNext()
+    local t = taking
+    if not t then return end
+    if not bankOpen then return Finish("The bank closed before everything was out.") end
+    local function Wait(problem)
+        t.tries = t.tries + 1
+        if t.tries > MAX_POLLS then return Finish(problem) end
+        C_Timer.After(POLL, TakeNext)
+    end
+    local m = t.move
+    if m then
+        if SD:Count(m.id) <= m.before or SlotLocked(m.bag, m.slot) or SlotLocked(m.toBag, m.toSlot) then
+            return Wait(("The game didn't hand over %s. Click Take it out to try again."):format(SD:ItemName(m.id)))
+        end
+        t.move, t.tries = nil, 0
+    end
+    -- never touch something you're holding
+    if GetCursorInfo() then return Wait("Put down what you're holding, then click Take it out.") end
+    for _, g in ipairs(t.goals) do
+        local need = g.goal - SD:Count(g.id)
+        if need > 0 then
+            local from = BankStack(g.id, need)
+            if not from then
+                return Wait(("Couldn't find enough %s in your bank."):format(SD:ItemName(g.id)))
+            end
+            local to = BagSpace(g.id, math.min(need, from.count))
+            if not to then return Finish("Your bags are full. Make room, then click Take it out.") end
+            t.move = { id = g.id, before = SD:Count(g.id), bag = from.bag, slot = from.slot, toBag = to.bag, toSlot = to.slot }
+            t.tries = 0
+            if to.count < from.count then
+                C_Container.SplitContainerItem(from.bag, from.slot, to.count)
+            else
+                C_Container.PickupContainerItem(from.bag, from.slot)
+            end
+            if GetCursorInfo() == "item" then
+                C_Container.PickupContainerItem(to.bag, to.slot)
+                if GetCursorInfo() then ClearCursor() end   -- refused: back where it was
+            end
+            C_Timer.After(POLL, TakeNext)
+            return
+        end
+    end
+    Finish()
+end
+
+-- items: { [itemID] = how many to take }
+function SD:TakeFromBank(items)
+    if taking or not bankOpen or not items then return end
+    local goals = {}
+    for id, n in pairs(items) do
+        goals[#goals + 1] = { id = id, want = n, goal = self:Count(id) + n }
+    end
+    table.sort(goals, function(a, b) return a.id < b.id end)
+    taking = { goals = goals, tries = 0 }
+    TakeNext()
+end
+
+do
+    local BANKER = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.Banker or 8
+    local function Opened()
+        if bankOpen then return end
+        bankOpen = true
+        -- a moment for the game to list the bank
+        C_Timer.After(0.3, function()
+            if not (bankOpen and SD:StepsOpen()) then return end
+            SD:RefreshSteps()
+            if SD.db.takeFromBank ~= false then SD:TakeFromBank(SD:BankStepItems()) end
+        end)
+    end
+    local function Closed()
+        if not bankOpen then return end
+        bankOpen = false
+        if SD:StepsOpen() then SD:RenderSteps() end
+    end
+    local ev = CreateFrame("Frame")
+    -- which of these a client has varies: an unknown one is an error to register
+    for _, e in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+        "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    ev:SetScript("OnEvent", function(_, event, kind)
+        if event == "BANKFRAME_OPENED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and kind == BANKER) then
+            Opened()
+        elseif event == "BANKFRAME_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and kind == BANKER) then
+            Closed()
+        end
+    end)
 end
 
 -------------------------------------------------------------------------------

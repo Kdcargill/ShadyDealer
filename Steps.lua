@@ -339,6 +339,8 @@ local function ActionFor(step)
         return SD:IsAuctionHouseOpen() and "Fill it in at the Auction House" or (step.place and "Show on the map")
     elseif step.kind == "craft" then
         return ("Make %d"):format((Made(step)))
+    elseif step.kind == "bank" and SD:IsBankOpen() then
+        return "Take it out"
     elseif step.kind == "bank" or step.kind == "learn" then
         return step.place and "Show on the map" or nil
     elseif step.kind == "done" then
@@ -358,6 +360,8 @@ function SD:DoStep(step)
         elseif step.place then
             self:SetWaypoint(step.place, true); self:Print("Marked " .. step.place.name .. " on your map.")
         end
+    elseif step.kind == "bank" and self:IsBankOpen() then
+        self:TakeFromBank(step.items)
     elseif (step.kind == "bank" or step.kind == "learn") and step.place then
         self:SetWaypoint(step.place, true); self:Print("Marked " .. step.place.name .. " on your map.")
     elseif step.kind == "craft" then
@@ -554,6 +558,12 @@ function SD:CloseSteps()
 end
 
 function SD:StepsOpen() return frame ~= nil and frame:IsShown() and S.entries ~= nil end
+-- What the guide's bank step says to take out, or nil.
+function SD:BankStepItems()
+    for _, step in ipairs(self:StepsOpen() and S.steps or {}) do
+        if step.kind == "bank" then return step.items end
+    end
+end
 function SD:CurrentSteps() return S.steps, S.done end
 
 SD:OnChange(function(why)

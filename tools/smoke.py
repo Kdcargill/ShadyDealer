@@ -1368,6 +1368,97 @@ do
     SD.db.targets.thistle = 0
     BAGS[7676], BAGS[2452], BAGS[159] = nil, nil, nil
 end
+-- the guide's bank step: exact amounts come out when the bank opens
+do
+    local savedBags, savedBank = BAGS, BANK
+    local savedCI, savedEnum = C_Container, Enum
+    local blind, id = SD.BY_KEY.blinding, 5530
+    local savedTarget = SD.db.targets.blinding
+    local slots, sizes, cursor
+    Enum = { BagIndex = { Keyring = -1, CharacterBankTab_1 = 6, CharacterBankTab_2 = 7 } }
+    C_Item.GetItemMaxStackSizeByID = function() return 20 end
+    local function Sum(lo, hi, want)
+        local n = 0
+        for bag = lo, hi do for _, s in pairs(slots[bag] or {}) do if s.itemID == want then n = n + s.stackCount end end end
+        return n
+    end
+    BAGS = setmetatable({}, { __index = function(_, want) return Sum(0, 4, want) end })
+    BANK = setmetatable({}, { __index = function(_, want) return Sum(6, 14, want) end })
+    GetCursorInfo = function() if cursor then return "item", cursor.itemID end end
+    ClearCursor = function() cursor = nil end
+    local stuck = false
+    C_Container = {
+        GetContainerNumSlots = function(bag) return sizes[bag] or 0 end,
+        GetContainerNumFreeSlots = function() return 1, 0 end,
+        GetContainerItemInfo = function(bag, slot) return slots[bag] and slots[bag][slot] end,
+        SplitContainerItem = function(bag, slot, n)
+            assert(n < slots[bag][slot].stackCount, "split less than the stack")
+            cursor = { itemID = slots[bag][slot].itemID, n = n, bag = bag, slot = slot }
+        end,
+        PickupContainerItem = function(bag, slot)
+            if not cursor then
+                local s = slots[bag][slot]
+                cursor = { itemID = s.itemID, n = s.stackCount, bag = bag, slot = slot }
+                return
+            end
+            local c = cursor
+            cursor = nil
+            if stuck then return end
+            local src = slots[c.bag][c.slot]
+            src.stackCount = src.stackCount - c.n
+            if src.stackCount == 0 then slots[c.bag][c.slot] = nil end
+            slots[bag] = slots[bag] or {}
+            local d = slots[bag][slot]
+            if d then d.stackCount = d.stackCount + c.n; assert(d.stackCount <= 20, "stack overflow")
+            else slots[bag][slot] = { itemID = c.itemID, stackCount = c.n } end
+        end,
+    }
+    local function Run(target, bags, bank, size)
+        slots, sizes, cursor = { [0] = bags, [6] = bank[1], [7] = bank[2] }, { [0] = size or 4, [6] = 4, [7] = 4 }, nil
+        SD.db.targets.blinding = target
+        SD:OpenSteps({ blind }, "Restock")
+        FireEvent("BANKFRAME_OPENED")
+        local got = Sum(0, 4, id)
+        FireEvent("BANKFRAME_CLOSED")
+        SD:CloseSteps()
+        return got
+    end
+    local function P(n) return { itemID = id, stackCount = n } end
+    assert(Run(3, {}, { { P(20) } }) == 3, "3 out of a stack of 20")
+    assert(Sum(6, 14, id) == 17, "17 stay in the bank")
+    assert(PRINTS[#PRINTS]:find("Took 3 "), "says what it took: " .. PRINTS[#PRINTS])
+    assert(Run(10, { P(7) }, { { P(20) } }) == 10, "tops up a stack in your bags")
+    assert(Run(10, {}, { { P(4) }, { P(4), P(9) } }) == 10, "from several stacks and tabs")
+    assert(Run(30, { P(18) }, { { P(20) } }) == 30, "over a full stack")
+    assert(Run(3, {}, { { P(3) } }) == 3, "a whole stack")
+    -- no room: nothing moves, and it says so
+    assert(Run(3, { { itemID = 1, stackCount = 1 } }, { { P(20) } }, 1) == 0, "bags full")
+    assert(PRINTS[#PRINTS]:find("bags are full"), PRINTS[#PRINTS])
+    -- the game never confirms a move: give up, never ask twice
+    stuck = true
+    assert(Run(3, {}, { { P(20) } }) == 0 and PRINTS[#PRINTS]:find("didn't hand over"), "gives up: " .. PRINTS[#PRINTS])
+    stuck = false
+    -- switched off: only the button takes it out
+    SD.db.takeFromBank = false
+    assert(Run(3, {}, { { P(20) } }) == 0, "switched off")
+    slots = { [0] = {}, [6] = { P(20) } }
+    SD:OpenSteps({ blind }, "Restock")
+    FireEvent("BANKFRAME_OPENED")
+    local step = SD:CurrentSteps()[1]
+    assert(step.kind == "bank" and ShadyDealerSteps.action.sdLabel:GetText() == "Take it out", "button")
+    SD:DoStep(step)
+    assert(Sum(0, 4, id) == 3, "button takes exactly 3")
+    FireEvent("BANKFRAME_CLOSED")
+    SD:CloseSteps()
+    SD.db.takeFromBank = true
+    -- guide closed: opening the bank moves nothing
+    slots = { [0] = {}, [6] = { P(20) } }
+    FireEvent("BANKFRAME_OPENED"); FireEvent("BANKFRAME_CLOSED")
+    assert(Sum(0, 4, id) == 0, "guide closed: nothing moves")
+    SD.db.targets.blinding = savedTarget
+    C_Container, Enum, BAGS, BANK = savedCI, savedEnum, savedBags, savedBank
+    GetCursorInfo, ClearCursor, C_Item.GetItemMaxStackSizeByID = nil, nil, nil
+end
 return table.concat(PRINTS, "\n")
 '''
 out = lua.execute(TEST)
