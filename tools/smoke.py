@@ -1043,6 +1043,27 @@ do
     said = false
     for i = before + 1, #PRINTS do if PRINTS[i]:find("trainer can teach you") then said = true end end
     assert(said, "new rank alert")
+    -- Deadly Poison V comes from a book: never offered at a trainer or guessed by level, used once known
+    do
+        local deadly = SD.BY_KEY.deadly
+        local savedDeadly, savedSpell = SD.db.targets.deadly, IsPlayerSpell
+        SD.db.targets.deadly = 20
+        IsPlayerSpell = function() return false end
+        local function Offered()
+            for _, t in ipairs(SD:TrainableRanks()) do if t.entry == deadly then return t.index end end
+        end
+        for k in pairs(SD.char.learned) do SD.char.learned[k] = nil end
+        local _, i, sure = SD:BestRank(deadly)
+        assert(i == 4 and sure == false, "level guess stops at Deadly Poison IV")
+        SD.char.learned[deadly.ranks[3].recipe] = true
+        assert(Offered() == 4, "Deadly Poison IV is offered, not V")
+        SD.char.learned[deadly.ranks[4].recipe] = true
+        assert(Offered() == nil, "Deadly Poison V is not at the trainer")
+        for _, st in ipairs(SD:PlanSteps({ deadly })) do assert(st.kind ~= "learn", "no trainer step for Deadly Poison V") end
+        SD.char.learned[deadly.ranks[5].recipe] = true
+        assert(SD:BestRank(deadly) == deadly.ranks[5], "Deadly Poison V counts once known")
+        SD.db.targets.deadly, IsPlayerSpell = savedDeadly, savedSpell
+    end
     UnitLevel = savedLevel
     for k in pairs(SD.char.learned) do SD.char.learned[k] = nil end
     for k, x in pairs(savedLearned) do SD.char.learned[k] = x end

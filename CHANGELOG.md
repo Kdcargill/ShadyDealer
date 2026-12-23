@@ -4,7 +4,10 @@ All notable changes to ShadyDealer. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-22
+
 ### Fixed
+- Deadly Poison V no longer shows as something your rogue trainer can teach at level 60: it's learned from a book. The guide plans for Deadly Poison IV, and offers to train it if you haven't yet, until you know V.
 - The Blinding Powder icon only shows on the tracker bar once you know Blind, and Blinding Powder isn't counted in Restock before then.
 
 ## [1.3.2] - 2026-12-19

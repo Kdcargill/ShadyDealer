@@ -369,7 +369,8 @@ function SD:BestRank(entry)
     if self:RecipeDataKnown() then return nil end
     local level = UnitLevel("player") or 1
     for i = #entry.ranks, 1, -1 do
-        if level >= entry.ranks[i].level then return entry.ranks[i], i, false end
+        local rank = entry.ranks[i]
+        if level >= rank.level and not rank.book then return rank, i, false end
     end
     return nil
 end

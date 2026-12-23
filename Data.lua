@@ -56,6 +56,7 @@ SD.SUPPLIES = {
 }
 
 -- Poisons: applied to a weapon. Ranks from lowest to highest.
+-- book: the item that teaches a rank no trainer does; it counts only once you know it.
 SD.POISONS = {
     {
         key = "instant", name = "Instant Poison", default = 20, lethal = true,
@@ -75,7 +76,7 @@ SD.POISONS = {
             { item = 2893,  recipe = 2837,  level = 38, reagents = { [R.DEATHWEED] = 2, [R.LEADED_VIAL] = 1 } },
             { item = 8984,  recipe = 11357, level = 46, reagents = { [R.DEATHWEED] = 3, [R.CRYSTAL_VIAL] = 1 } },
             { item = 8985,  recipe = 11358, level = 54, reagents = { [R.DEATHWEED] = 5, [R.CRYSTAL_VIAL] = 1 } },
-            { item = 20844, recipe = 25347, level = 60, reagents = { [R.DEATHWEED] = 7, [R.CRYSTAL_VIAL] = 1 } },
+            { item = 20844, recipe = 25347, level = 60, book = 21302, reagents = { [R.DEATHWEED] = 7, [R.CRYSTAL_VIAL] = 1 } },
         },
     },
     {

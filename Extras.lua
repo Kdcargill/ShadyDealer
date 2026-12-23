@@ -330,7 +330,7 @@ function SD:TrainableRanks()
             knownIndex = knownIndex or 0
             for i = #entry.ranks, knownIndex + 1, -1 do
                 local rank = entry.ranks[i]
-                if level >= rank.level and not self:KnowsRecipe(rank) then
+                if level >= rank.level and not rank.book and not self:KnowsRecipe(rank) then
                     out[#out + 1] = { entry = entry, rank = rank, index = i }
                     break
                 end
