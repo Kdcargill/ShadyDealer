@@ -13,7 +13,7 @@ local VENDOR_ICON, AUCTION_ICON = 133784, 132889   -- coin pouch, coins
 local WIDTH, ROW_H, MAX_STOPS = 340, 15, 6
 local TOP = 36   -- where the current-step box starts
 
-local S = { entries = nil, steps = {}, done = {}, view = nil, lastKey = nil }
+local S = { entries = nil, steps = {}, done = {}, titles = {}, view = nil, lastKey = nil }
 local frame
 
 -------------------------------------------------------------------------------
@@ -519,12 +519,15 @@ function SD:RefreshSteps(moved)
     if not S.entries then return end
     local old = S.steps
     S.steps = self:PlanSteps(S.entries)
+    -- a finished step keeps the amount it started with ("Make 20", not the last "Make 1")
+    for _, st in ipairs(S.steps) do S.titles[st.key] = S.titles[st.key] or ShortTitle(st) end
     if not moved then
         local still = {}
         for _, st in ipairs(S.steps) do still[st.key] = true end
         for _, st in ipairs(old) do
             if st.kind ~= "done" and not still[st.key] then
-                S.done[#S.done + 1] = { title = ShortTitle(st) }
+                S.done[#S.done + 1] = { title = S.titles[st.key] or ShortTitle(st) }
+                S.titles[st.key] = nil
             end
         end
     end
@@ -545,6 +548,7 @@ end
 function SD:OpenSteps(entries, title)
     if not frame then Build() end
     S.entries, S.steps, S.done, S.view, S.lastKey = entries, {}, {}, nil, nil
+    S.titles = {}
     frame.title:SetText(title or ("Restock " .. NameOf(entries[1])))
     local p = self.db.steps
     frame:ClearAllPoints()

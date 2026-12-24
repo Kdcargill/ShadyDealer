@@ -1517,6 +1517,13 @@ do -- Reagent Economy: poisons without reagents
     assert(SD:CraftRun().left == total - 1, "another spell doesn't count")
     while SD:CraftRun() do assert(Press(), "next"); Cast(); assert(made <= total, "never too many") end
     assert(made == total and not next(bound), "exactly the target, keys given back")
+    -- a finished step keeps the amount it started with
+    BAGS = {}; SD:OpenSteps({ instant })
+    BAGS = { [rank.item] = total - 1 }; SD:RefreshSteps()
+    BAGS = { [rank.item] = total }; SD:RefreshSteps()
+    local _, done = SD:CurrentSteps()
+    assert(#done == 1 and done[1].title:find("Make " .. total), "done: " .. tostring(done[1] and done[1].title))
+    BAGS = {}; SD:OpenSteps({ instant })
     -- every way out gives the keys back
     local function Start() now = now + 5; SD:DoStep(SD:CurrentSteps()[1]); assert(SD:CraftRun() and next(bound), "started") end
     Start(); SD:DoStep(SD:CurrentSteps()[1]); assert(not SD:CraftRun() and not next(bound), "click again stops")

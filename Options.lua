@@ -60,7 +60,7 @@ local function SupplyRow(W, parent, y, entry)
         if rank then
             local can = SD:CanCraftCount(rank) * (rank.makes or 1)   -- items the reagents make
             right = { type = "labeledButton",
-                      text = short <= 0 and "Stocked" or SD:IsFree(rank) and ("Need %d, no reagents needed"):format(short)
+                      text = short <= 0 and "Stocked" or SD:IsFree(rank) and ("Need %d, free to make"):format(short)
                           or ("Need %d, reagents for %d"):format(short, can),
                       buttonText = "Craft", onClick = function() SD:Craft(entry) end,
                       tooltip = ("Opens %s if needed, then makes what you are short. Each craft needs your click."):format(entry.cook and "Cooking" or "Poisons") }
