@@ -4,6 +4,8 @@ All notable changes to ShadyDealer. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.5.0-beta.1] - 2026-12-24
+
 ### Changed
 - With Reagent Economy, the guide's Make steps say why there's no Create All: the game makes only one free poison per press, for its own window and for addons.
 
