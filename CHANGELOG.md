@@ -4,8 +4,16 @@ All notable changes to ShadyDealer. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Added
+- Works with the Legacy perk Reagent Economy: while the game makes your poisons without reagents, ShadyDealer stops buying dusts, essences, Deathweed and vials for them, the guide goes straight to making them, and Craft no longer says you're out of reagents. It asks the game about each recipe, so Blinding Powder and Thistle Tea still get their ingredients. Flash Powder is no longer tracked, warned about or bought, because Vanish doesn't use it with the perk. Everything goes back to normal, with your own numbers, if you reset the perk. `/sd status` shows what the game reports.
+- Make a whole batch of free poisons without hunting for the button: click Make in the guide (or middle-click the poison) once, then keep rolling the mouse wheel or tapping Space, and each turn makes the next one until you reach your target. The game makes only one free poison per press, so this is as close to Create All as an addon can get. Your wheel and Space go back to normal when it's done, when you click Make again, close Poisons or enter combat, or after 20 seconds without a craft.
 - The guide's bank step takes the items out for you: open the bank with the guide open and exactly the amounts it lists move to your bags, splitting stacks when needed. The step also has a Take it out button while the bank is open. Turn it off with "Take supplies out of my bank" under Bank, Alts and Prices.
+
+### Changed
+- The guide's Make steps say the quickest way to craft: with Reagent Economy, click Make once and keep rolling the mouse wheel; otherwise, click Make once and stand still while it makes the whole batch.
+- The low-supplies alert tells you to make your poisons when they're free, instead of pointing to a vendor.
 
 ## [1.3.3] - 2026-12-22
 

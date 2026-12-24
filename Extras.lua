@@ -609,6 +609,17 @@ function SD:StatusLines()
         for i, t in ipairs(trainable) do n[i] = RankName(t) end
         L[#L + 1] = "At your trainer: " .. table.concat(n, ", ")
     end
+    -- Reagent Economy: the perk, and what the game says about the poisons you make
+    local free, made = 0, 0
+    for _, entry in ipairs(self.POISONS) do
+        local rank = self:BestRank(entry)
+        if rank then
+            made = made + 1
+            if self:IsFree(rank) then free = free + 1 end
+        end
+    end
+    L[#L + 1] = ("Reagent Economy perk: %s. Poisons that need no reagents: %d of %d."):format(
+        YesNo(self:HasReagentEconomy()), free, made)
     -- what's short, and where it would go
     local list = self:ShoppingList()
     local need = {}

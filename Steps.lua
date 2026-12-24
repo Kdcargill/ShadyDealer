@@ -72,7 +72,7 @@ function SD:PlanSteps(entries)
                 local up = upgrade[entry.key]
                 local rank = (up and up.rank) or known or entry.ranks[1]
                 local times = self:CraftsFor(rank, short)
-                for reagent, per in pairs(rank.reagents) do
+                for reagent, per in pairs(self:ReagentsFor(rank)) do
                     totals[reagent] = (totals[reagent] or 0) + per * times
                 end
                 if up then learn[#learn + 1] = { entry = entry, rank = up.rank } end
@@ -182,7 +182,8 @@ function SD:DescribeStep(step)
         local title = ("Make %d %s"):format(made, NameOf(step.entry))
         if made ~= crafts then title = title .. (" (%d crafts)"):format(crafts) end
         return title, ("In %s (opens when you click below)"):format(step.entry.cook and "Cooking" or "Poisons"),
-            "One click per craft (the game requires it)."
+            SD:IsFree(SD:BestRank(step.entry)) and "Click Make once, then keep rolling the mouse wheel (or tapping Space) until it's done. Stand still, and keep the pointer off the Poisons window: there the wheel scrolls its list."
+                or "Click Make once and stand still: it makes the whole batch."
     elseif step.kind == "learn" then
         local what = step.rank and self:ItemName(step.rank.item) or NameOf(step.entry)
         local p = step.place
@@ -338,6 +339,8 @@ local function ActionFor(step)
     elseif step.kind == "auction" then
         return SD:IsAuctionHouseOpen() and "Fill it in at the Auction House" or (step.place and "Show on the map")
     elseif step.kind == "craft" then
+        local run = SD:CraftRun()
+        if run and run.entry == step.entry then return ("%d to go (click to stop)"):format(run.left) end
         return ("Make %d"):format((Made(step)))
     elseif step.kind == "bank" and SD:IsBankOpen() then
         return "Take it out"
@@ -552,6 +555,7 @@ function SD:OpenSteps(entries, title)
 end
 
 function SD:CloseSteps()
+    self:StopRun()
     S.entries, S.target = nil, nil
     if frame then frame:Hide() end
     self:StopRoute()
@@ -572,6 +576,7 @@ SD:OnChange(function(why)
         frame:ClearAllPoints()
         frame:SetPoint(p.point, UIParent, p.relPoint, p.x, p.y)
     end
+    if why == "run" and SD:StepsOpen() then SD:RenderSteps() end
     if (why == "bags" or why == "targets" or why == "recipes" or why == "settings") and SD:StepsOpen() then
         SD:RefreshSteps()
     end

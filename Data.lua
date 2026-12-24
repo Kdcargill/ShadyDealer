@@ -38,6 +38,7 @@ SD.SUPPLIES = {
     {
         key = "flash", item = 5140, kind = "vendor", default = 20,
         spells = { 1856, 1857 },           -- Vanish ranks 1 and 2
+        perkFree = true,                    -- the Legacy perk Reagent Economy: Vanish needs none
         note = "Vanish uses one each cast.",
     },
     {

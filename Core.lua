@@ -404,7 +404,16 @@ function SD:Have(entry)
     return self:Count(entry.item)
 end
 
-function SD:Target(entry) return self.db.targets[entry.key] or 0 end
+-- 0 (not tracked) for what you no longer need: Flash Powder with Reagent Economy.
+-- Your number stays saved for when the perk is reset.
+function SD:Target(entry)
+    if self:NotNeeded(entry) then return 0 end
+    return self.db.targets[entry.key] or 0
+end
+
+function SD:NotNeeded(entry)
+    return entry.perkFree == true and self:HasReagentEconomy()
+end
 
 function SD:Shortfall(entry)
     return math.max(0, self:Target(entry) - self:Have(entry))
@@ -455,6 +464,39 @@ function SD:CraftsFor(rank, count)
     return math.ceil(math.max(0, count) / makes)
 end
 
+-- WoW Forever's Legacy perk Reagent Economy makes poisons without reagents. The game
+-- answers per recipe (HasNoReagentCost), so Blinding Powder and Thistle Tea, which the
+-- perk doesn't cover, still need theirs. Only a client without that call is judged by the perk.
+SD.REAGENT_ECONOMY = { 1225503, 1262662 }   -- the perk, and its rogue effect
+
+-- Known as a spell, or shown by the game making the first poison for free.
+function SD:HasReagentEconomy()
+    for _, id in ipairs(IsPlayerSpell and self.REAGENT_ECONOMY or {}) do
+        if IsPlayerSpell(id) then return true end
+    end
+    return self:GameSaysFree(self.POISONS[1].ranks[1].recipe) == true
+end
+
+-- The game's own answer for a recipe: true, false, or nil when it can't say.
+function SD:GameSaysFree(recipe)
+    local TS = C_TradeSkillUI
+    if not (TS and TS.HasNoReagentCost) then return nil end
+    local ok, free = pcall(function() return TS.HasNoReagentCost(recipe) == true end)
+    if ok then return free end
+end
+
+function SD:IsFree(rank)
+    if not rank then return false end
+    local free = self:GameSaysFree(rank.recipe)
+    if free ~= nil then return free end
+    return self.POISON_RECIPES[rank.recipe] == true and self:HasReagentEconomy()
+end
+
+-- The reagents one craft uses up: none when the game makes it for free.
+function SD:ReagentsFor(rank)
+    return self:IsFree(rank) and {} or rank.reagents
+end
+
 -- What to buy to reach every target: { [itemID] = count }.
 -- Flash Powder directly; poisons and Blinding Powder as their reagents.
 function SD:ShoppingList()
@@ -472,7 +514,7 @@ function SD:ShoppingList()
                 local rank = self:BestRank(entry)
                 if rank then
                     local crafts = self:CraftsFor(rank, short)
-                    for reagent, per in pairs(rank.reagents) do
+                    for reagent, per in pairs(self:ReagentsFor(rank)) do
                         want[reagent] = (want[reagent] or 0) + per * crafts
                     end
                 end
@@ -491,6 +533,10 @@ end
 
 SD.REAGENT_SET = {}
 for _, id in pairs(SD.REAGENT) do SD.REAGENT_SET[id] = true end
+SD.POISON_RECIPES = {}
+for _, p in ipairs(SD.POISONS) do
+    for _, r in ipairs(p.ranks) do SD.POISON_RECIPES[r.recipe] = true end
+end
 
 -------------------------------------------------------------------------------
 -- Weapons
@@ -527,7 +573,7 @@ end
 
 function SD:CheckStock()
     if not self.db.alertLowStock then return end
-    local fresh = {}
+    local fresh, free = {}, false
     for _, entry in ipairs(self:AllEntries()) do
         local key = "low:" .. entry.key
         if self:Available(entry) and self:IsLow(entry) then
@@ -535,13 +581,16 @@ function SD:CheckStock()
                 warned[key] = true
                 local have, name = self:Have(entry), self:ItemName(self:EntryItem(entry))
                 fresh[#fresh + 1] = ("%s %d/%d"):format(name, have, self:Target(entry))
+                if entry.isPoison and self:IsFree(self:BestRank(entry)) then free = true end
             end
         else
             warned[key] = nil
         end
     end
     if #fresh > 0 then
-        self:Alert("Low on " .. table.concat(fresh, ", ") .. ". Click the coin pouch on the bar for the nearest vendor.")
+        -- free poisons (Reagent Economy) need making, not a vendor
+        self:Alert("Low on " .. table.concat(fresh, ", ") .. (free and ". Your poisons are free to make: middle-click them on the bar."
+            or ". Click the coin pouch on the bar for the nearest vendor."))
     end
 end
 
@@ -679,6 +728,7 @@ end
 -- Crafting (each craft needs your click: the game does not let addons craft on their own)
 -------------------------------------------------------------------------------
 function SD:CanCraftCount(rank)
+    if self:IsFree(rank) then return 9999 end   -- as many as you like
     local n = math.huge
     for reagent, per in pairs(rank.reagents) do
         n = math.min(n, math.floor(self:Count(reagent) / per))
@@ -718,6 +768,109 @@ function SD:ProfessionOpenFor(entry, rank)
     return true
 end
 
+-- Poisons that cost nothing (Reagent Economy): the game makes one per key press or
+-- click, whatever number it's asked for, and refuses a craft with no press behind it.
+-- So one click starts a run, and until it's done the mouse wheel and Space each craft
+-- the next one. The keys go back to normal when the run ends, for whatever reason.
+local RUN_KEYS = { "MOUSEWHEELUP", "MOUSEWHEELDOWN", "SPACE" }
+local RUN_IDLE = 20        -- seconds without a craft before the keys are given back
+local run                  -- { entry, rank, left, total, tried, active, casting }
+local runner
+
+function SD:CraftRun() return run end
+
+function SD:StopRun(quiet)
+    if not run then return end
+    local r = run
+    run = nil
+    ClearOverrideBindings(runner)
+    runner:Hide()
+    if not quiet then
+        self:Print(r.left <= 0 and ("Made %d %s."):format(r.total, self:ItemName(r.rank.item))
+            or ("Stopped making %s: %d of %d made."):format(self:ItemName(r.rank.item), r.total - r.left, r.total))
+    end
+    self:Changed("run")
+end
+
+-- Craft the next one. Only from a press: a click, the wheel or Space.
+function SD:CraftNext()
+    if not run then return end
+    local now = GetTime()
+    if run.casting and now - run.active < 10 then return end   -- one at a time
+    if run.tried and now - run.tried < 0.25 then return end    -- a press and its release count once
+    local TS = C_TradeSkillUI
+    if TS.IsTradeSkillReady and not TS.IsTradeSkillReady() then return end   -- the window is still loading
+    if not self:ProfessionOpenFor(run.entry, run.rank) then return end
+    run.tried = now
+    pcall(TS.CraftRecipe, run.rank.recipe, 1)
+end
+
+local function BuildRunner()
+    runner = CreateFrame("Button", "ShadyDealerCraftNext", UIParent)
+    runner:SetSize(1, 1)
+    runner:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
+    runner:RegisterForClicks("AnyDown", "AnyUp")
+    runner:SetScript("OnClick", function() SD:CraftNext() end)
+    runner:SetScript("OnUpdate", function()
+        if run and GetTime() - run.active > RUN_IDLE then SD:StopRun() end
+    end)
+    runner:SetScript("OnEvent", function(_, event, unit, _, spellID)
+        if not run then return end
+        if event == "PLAYER_REGEN_DISABLED" or event == "TRADE_SKILL_CLOSE" then SD:StopRun() return end
+        if unit ~= "player" then return end
+        if event == "UNIT_SPELLCAST_START" then
+            run.casting, run.active = true, GetTime()
+        elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+            run.casting = false
+            local ok, ours = pcall(function() return spellID == run.rank.recipe end)
+            if ok and not ours then return end   -- something else you cast
+            run.active, run.tried = GetTime(), nil
+            run.left = run.left - 1
+            if run.left <= 0 then SD:StopRun() else SD:Changed("run") end
+        else
+            run.casting = false
+        end
+    end)
+    for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "TRADE_SKILL_CLOSE", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED",
+        "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do
+        runner:RegisterEvent(e)
+    end
+    runner:Hide()
+end
+
+-- A click on a free poison: start a run, or (while it's running) the next craft from the
+-- bar, stop from the guide's button.
+function SD:CraftFree(entry, rank, count, fromSteps)
+    if run and run.entry == entry then
+        if fromSteps then self:StopRun() else self:CraftNext() end
+        return
+    end
+    self:StopRun()
+    local TS = C_TradeSkillUI
+    local name = self:ItemName(rank.item)
+    if not (TS and TS.CraftRecipe) then
+        self:Print(("Open your Poisons profession and make %d %s."):format(count, name))
+        return
+    end
+    if InCombatLockdown() then self:Print("You can't make poisons in combat.") return end
+    if (TS.IsTradeSkillReady and not TS.IsTradeSkillReady()) or not self:ProfessionOpenFor(entry, rank) then
+        if not (TS.OpenTradeSkill and pcall(TS.OpenTradeSkill, self.POISONS_SKILL_LINE)) then
+            self:Print("Open Poisons from your spellbook, then click again to make " .. name .. ".")
+            return
+        end
+    end
+    if not runner then BuildRunner() end
+    run = { entry = entry, rank = rank, left = count, total = count, active = GetTime(), casting = false }
+    if count > 1 then
+        for _, key in ipairs(RUN_KEYS) do SetOverrideBindingClick(runner, true, key, "ShadyDealerCraftNext") end
+        self:Print(("Making %d %s. Keep rolling the mouse wheel or tapping Space: the game wants one press per poison. Moving cancels a craft.")
+            :format(count, name))
+    end
+    runner:Show()
+    self:CraftNext()
+    self:Changed("run")
+end
+
 -- fromSteps: clicked in the step-by-step guide (don't open the guide again).
 function SD:Craft(entry, fromSteps)
     self:ScanRecipes()
@@ -739,6 +892,7 @@ function SD:Craft(entry, fromSteps)
         end
         return
     end
+    if self:IsFree(rank) then self:CraftFree(entry, rank, want, fromSteps) return end
     local can = self:CanCraftCount(rank)
     local name = self:ItemName(rank.item)
     if can == 0 then
@@ -821,6 +975,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         ev:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
         ev:RegisterEvent("TRADE_SKILL_SHOW")
         ev:RegisterEvent("PLAYER_LEVEL_UP")
+        pcall(ev.RegisterEvent, ev, "TRAIT_CONFIG_UPDATED")   -- a Legacy perk taken or reset
         C_Timer.NewTicker(10, function() SD:CheckWeapons(); SD:Changed("tick") end)
         -- Ask the game for item names and icons now so the panel shows them.
         for _, entry in ipairs(SD:AllEntries()) do
@@ -836,6 +991,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
             if SD.LearnPrices then SD:LearnPrices() end
             SD:OnMerchantShow()
         end)
+    elseif event == "TRAIT_CONFIG_UPDATED" then
+        C_Timer.After(0.5, function() SD:Changed("recipes"); SD:CheckStock() end)   -- lays the bar out again
     elseif event == "UNIT_INVENTORY_CHANGED" then
         if arg1 == "player" then Queue() end
     elseif event == "PLAYER_ENTERING_WORLD" then

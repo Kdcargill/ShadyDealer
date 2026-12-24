@@ -1459,6 +1459,111 @@ do
     C_Container, Enum, BAGS, BANK = savedCI, savedEnum, savedBags, savedBank
     GetCursorInfo, ClearCursor, C_Item.GetItemMaxStackSizeByID = nil, nil, nil
 end
+do -- Reagent Economy: poisons without reagents
+    local savedTS, savedBags, savedSpell = C_TradeSkillUI, BAGS, IsPlayerSpell
+    local instant, blind
+    for _, e in ipairs(SD:AllEntries()) do
+        if e.key == "instant" then instant = e elseif e.key == "blinding" then blind = e end
+    end
+    BAGS = {}
+    local crafted
+    local function Kinds()
+        local t = {}
+        for _, s in ipairs(SD:PlanSteps({ instant })) do t[#t + 1] = s.kind end
+        return table.concat(t, ",")
+    end
+    local function Client(free)
+        C_TradeSkillUI = setmetatable({
+            HasNoReagentCost = free, CraftRecipe = function(id, n) crafted = { id, n } end,
+            IsTradeSkillReady = function() return true end,
+            GetBaseProfessionInfo = function() return { professionName = "Poisons" } end,
+        }, { __index = savedTS })
+    end
+    local rank = SD:BestRank(instant)
+    Client(function() return false end)
+    assert(not SD:IsFree(rank) and next(SD:ReagentsToBuy(instant)), "without the perk: reagents")
+    assert(Kinds():find("vendor"), "without the perk: a vendor stop, " .. Kinds())
+    Client(function(id) return SD.POISON_RECIPES[id] == true end)
+    assert(SD:IsFree(rank) and not SD:IsFree(blind.ranks[1]), "poisons only")
+    assert(not next(SD:ReagentsToBuy(instant)) and next(SD:ReagentsToBuy(blind)), "Fadeleaf is still bought")
+    assert(Kinds() == "craft", "straight to making it: " .. Kinds())
+    for id in pairs(SD:ShoppingList()) do
+        assert(id == 5140 or id == 3818 or id == 2452 or id == 159 or id == 7676, "no poison reagents, got " .. id)
+    end
+    -- a run: one click, then one craft per press of the wheel or Space
+    local savedTime, now, bound = GetTime, 1000, {}
+    GetTime = function() return now end
+    SetOverrideBindingClick = function(_, _, key, button) bound[key] = button end
+    ClearOverrideBindings = function() bound = {} end
+    local made = 0
+    local function Press() local before = crafted; crafted = nil; ShadyDealerCraftNext:GetScript("OnClick")(ShadyDealerCraftNext); local did = crafted ~= nil; crafted = crafted or before; return did end
+    local function Cast()
+        FireEvent("UNIT_SPELLCAST_START", "player", "x", rank.recipe)
+        assert(not Press(), "nothing while casting")
+        now = now + 3
+        FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "x", rank.recipe)
+        FireEvent("UNIT_SPELLCAST_STOP", "player", "x", rank.recipe)
+        made = made + 1
+    end
+    local total = SD:Shortfall(instant)
+    SD:OpenSteps({ instant })
+    SD:DoStep(SD:CurrentSteps()[1])
+    assert(crafted and crafted[1] == rank.recipe and crafted[2] == 1, "the click makes the first, with empty bags")
+    assert(bound.MOUSEWHEELUP and bound.MOUSEWHEELDOWN and bound.SPACE == "ShadyDealerCraftNext", "keys bound")
+    assert(not Press(), "press and release count once")
+    Cast()
+    assert(ShadyDealerSteps.action.sdLabel:GetText() == (total - 1) .. " to go (click to stop)", ShadyDealerSteps.action.sdLabel:GetText())
+    FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 12345)
+    assert(SD:CraftRun().left == total - 1, "another spell doesn't count")
+    while SD:CraftRun() do assert(Press(), "next"); Cast(); assert(made <= total, "never too many") end
+    assert(made == total and not next(bound), "exactly the target, keys given back")
+    -- every way out gives the keys back
+    local function Start() now = now + 5; SD:DoStep(SD:CurrentSteps()[1]); assert(SD:CraftRun() and next(bound), "started") end
+    Start(); SD:DoStep(SD:CurrentSteps()[1]); assert(not SD:CraftRun() and not next(bound), "click again stops")
+    Start(); FireEvent("PLAYER_REGEN_DISABLED"); assert(not SD:CraftRun() and not next(bound), "combat stops")
+    Start(); FireEvent("TRADE_SKILL_CLOSE"); assert(not next(bound), "closing Poisons stops")
+    Start(); now = now + 21; ShadyDealerCraftNext:GetScript("OnUpdate")(); assert(not next(bound), "idle stops")
+    Start(); FireEvent("UNIT_SPELLCAST_START", "player", "x", rank.recipe); FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "x", rank.recipe)
+    now = now + 1; assert(Press(), "after a cancelled craft the next press tries again")
+    SD:CloseSteps(); assert(not next(bound), "closing the guide stops")
+    -- the window not open yet: the click opens it, the next press crafts
+    local ready, opened = false, nil
+    C_TradeSkillUI.IsTradeSkillReady = function() return ready end
+    C_TradeSkillUI.OpenTradeSkill = function(id) opened = id return true end
+    crafted = nil; now = now + 5
+    SD:Craft(instant)
+    assert(opened == SD.POISONS_SKILL_LINE and not crafted and SD:CraftRun(), "opens Poisons, run waits")
+    ready = true
+    assert(Press(), "first press once it's open")
+    SD:StopRun(true)
+    GetTime = savedTime
+    -- Vanish is free too: Flash Powder isn't tracked, but your number is kept
+    local flash = SD.SUPPLIES[1]
+    assert(flash.key == "flash" and SD.db.targets.flash > 0, "flash has a saved target")
+    assert(SD:Target(flash) == 0 and not SD:IsLow(flash) and not SD:ShoppingList()[5140], "no Flash Powder with the perk")
+    for _, e in ipairs(SD:RestockEntries()) do assert(e ~= flash, "not in Restock") end
+    FireEvent("TRAIT_CONFIG_UPDATED")
+    local savedAlert, said = SD.Alert, nil
+    SD.Alert = function(_, msg) said = msg end
+    BAGS = { [rank.item] = 1000 }; SD:CheckStock(); BAGS = {}; SD:CheckStock()
+    assert(said and said:find("free to make") and not said:find("Flash Powder") and not said:find("vendor"), "alert: " .. tostring(said))
+    SD.Alert = savedAlert
+    for _, k in ipairs(SD:BarOrder()) do assert(k ~= "flash", "not on the bar") end
+    Client(function() return false end)
+    FireEvent("TRAIT_CONFIG_UPDATED")
+    assert(SD:Target(flash) == SD.db.targets.flash and SD:ShoppingList()[5140], "back when the perk is reset")
+    -- the call fails or is missing: judged by the perk, poisons only
+    IsPlayerSpell = function(id) return id == 1225503 or savedSpell(id) end
+    Client(function() error("no") end)
+    assert(SD:IsFree(rank) and not SD:IsFree(blind.ranks[1]), "falls back to the perk")
+    Client(nil)
+    assert(SD:IsFree(rank), "no such call: the perk")
+    IsPlayerSpell = savedSpell
+    assert(not SD:IsFree(rank), "no perk, no call: reagents")
+    assert(table.concat(SD:StatusLines(), " "):find("Reagent Economy perk"), "in the status")
+    C_TradeSkillUI, BAGS = savedTS, savedBags
+    FireEvent("TRAIT_CONFIG_UPDATED")
+end
 return table.concat(PRINTS, "\n")
 '''
 out = lua.execute(TEST)

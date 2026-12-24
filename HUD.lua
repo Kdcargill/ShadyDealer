@@ -54,6 +54,7 @@ local function SupplyTooltip(btn)
         lines[#lines + 1] = "Left-click: put it on your main hand."
         lines[#lines + 1] = "Right-click: put it on your off hand."
         lines[#lines + 1] = "Middle-click: make more."
+        if SD:IsFree(SD:BestRank(entry)) then lines[#lines + 1] = "Needs no reagents (Reagent Economy)." end
     elseif entry.kind == "vendor" then
         lines[#lines + 1] = "Click: mark the nearest seller on your map."
     elseif entry.cook and not SD:BestRank(entry) then

@@ -26,7 +26,7 @@ function SD:ReagentsToBuy(entry)
     local rank = self:BestRank(entry) or (entry.ranks and entry.ranks[1])
     if not rank then return out end
     local crafts = self:CraftsFor(rank, self:Shortfall(entry))
-    for reagent, per in pairs(rank.reagents) do
+    for reagent, per in pairs(self:ReagentsFor(rank)) do
         local need = per * crafts - self:Count(reagent)
         if need > 0 then out[reagent] = need end
     end
@@ -144,6 +144,10 @@ function SD:ShopForEntry(entry)
         if not first then first = reagent end
         if reagent == entry.item then self:Print(("Buying %d %s."):format(n, name))
         else self:Print(("Buying for %s: %d %s."):format(name, n, self:ItemName(reagent))) end
+    end
+    if not first and self:IsFree(self:BestRank(entry)) then
+        self:Print(("Your %s needs no reagents (Reagent Economy). Close the Auction House and click it to make it."):format(name))
+        return
     end
     if not first then
         self:Print(("You have the reagents for your %s. Close the Auction House and click it to make it."):format(name))

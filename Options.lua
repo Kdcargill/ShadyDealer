@@ -40,7 +40,7 @@ local function SupplyRow(W, parent, y, entry)
     local item = SD:EntryItem(entry)
     local name = SD:ItemName(item)
     local have, target = SD:Have(entry), SD:Target(entry)
-    local status = SD:Available(entry) and ("%d in bags"):format(have) or "not learned yet"
+    local status = SD:NotNeeded(entry) and "not needed with Reagent Economy" or SD:Available(entry) and ("%d in bags"):format(have) or "not learned yet"
     local left = {
         type = "slider", text = ("%s  |cff888888(%s)|r"):format(name, status),
         min = 0, max = 100, step = 1, typeMax = 1000,
@@ -49,7 +49,9 @@ local function SupplyRow(W, parent, y, entry)
         setValue = function(v) SD.db.targets[entry.key] = v; SD:Changed("targets") end,
     }
     local right
-    if entry.kind == "vendor" then
+    if SD:NotNeeded(entry) then
+        right = { type = "label", text = "Vanish is free with Reagent Economy" }
+    elseif entry.kind == "vendor" then
         right = { type = "labeledButton", text = "Nearest seller", buttonText = "Show the way",
                   onClick = function() SD:WaypointForItem(entry.item) end }
     elseif entry.kind == "craft" then
@@ -58,7 +60,8 @@ local function SupplyRow(W, parent, y, entry)
         if rank then
             local can = SD:CanCraftCount(rank) * (rank.makes or 1)   -- items the reagents make
             right = { type = "labeledButton",
-                      text = short > 0 and ("Need %d, reagents for %d"):format(short, can) or "Stocked",
+                      text = short <= 0 and "Stocked" or SD:IsFree(rank) and ("Need %d, no reagents needed"):format(short)
+                          or ("Need %d, reagents for %d"):format(short, can),
                       buttonText = "Craft", onClick = function() SD:Craft(entry) end,
                       tooltip = ("Opens %s if needed, then makes what you are short. Each craft needs your click."):format(entry.cook and "Cooking" or "Poisons") }
         elseif entry.cook then
