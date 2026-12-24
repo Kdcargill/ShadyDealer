@@ -9,7 +9,7 @@ A rogue supplies addon for **World of Warcraft: Forever**. It has its own menu w
 <p align="center">
   <img src="screenshots/steps-guide.png" alt="The step-by-step restock guide: an arrow, the distance, the next vendor and what to buy there" width="419">
   &nbsp;
-  <img src="screenshots/tracker-bar.png" alt="The tracker bar: the Restock strip, the vendor button and poison counts with main and off hand timers" width="128">
+  <img src="screenshots/tracker-bar.png" alt="The tracker bar: the Restock strip, the vendor button and poison counts with the main and off hand ones marked" width="195">
 </p>
 
 ## What it does
