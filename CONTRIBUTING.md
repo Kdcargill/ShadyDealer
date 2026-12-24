@@ -73,7 +73,16 @@ Releases are made by pushing a tag like `v1.1.0`. The release workflow packages 
 
 CurseForge's rules for updates (Moderation Policies, Fair Play), which the release workflow checks where it can:
 - Every file needs a changelog describing the changes since the last version: the release stops if `CHANGELOG.md` has no filled-in section for the tag's version.
-- No re-uploads without changes, no tiny or non-functional updates, and no spacing updates out to look active: the release stops if no `.lua`, `.toc` or `media` file changed since the last tag. Bundle small fixes into one release.
-- To test with others first, tag a beta (`v1.1.0-beta.1`); the packager marks it Beta on CurseForge.
+- No re-uploads without changes, no tiny or non-functional updates, and no spacing updates out to look active: the release stops if no `.lua`, `.toc` or `media` file changed since the last tag, beta or full.
 - If moderators reject a file, fix what they ask and reply; don't delete it and upload again. To take a file down, archive it rather than delete it.
 There is no fixed limit on how often you can release.
+
+### Betas and full releases
+A small change goes out as a beta. When enough has built up, a full release includes it all.
+- Number betas for the next release: `v1.5.0-beta.1`, `v1.5.0-beta.2`, then `v1.5.0`. The release stops on any other tag format, because the packager would publish a mistyped beta as a full release.
+- The packager marks a beta as Beta on CurseForge, where only people who opt in to betas get it, and as a pre-release on GitHub, where "latest release" stays on the last full version.
+- CurseForge's rules above apply to betas too. A beta needs a change players can notice in game, not just a README or comment edit, and it needs its own changelog section (`## [1.5.0-beta.1] - date`).
+- Try a beta in game before tagging it.
+- For the full release, merge the beta sections into one `## [1.5.0] - date` section that covers everything since the last full release.
+- If nothing changed since the last beta, don't tag the full version, since that would re-upload the same code: change the beta file's type to Release on CurseForge and untick pre-release on GitHub.
+- If the current full version is broken for people, release the fix as a full version instead of a beta.
