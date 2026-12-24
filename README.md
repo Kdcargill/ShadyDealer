@@ -42,6 +42,8 @@ A rogue supplies addon for **World of Warcraft: Forever**. It has its own menu w
    - **With the Legacy perk Reagent Economy:** the game makes one free poison per press, so after the click keep rolling the mouse wheel (or tapping Space). Each poison starts when the one before it finishes, and it stops at your target. Keep the pointer off the Poisons window, where the wheel scrolls the recipe list. The button counts down what's left; click it to stop.
 4. When a poison is done, the guide moves to the next one. Click **Make** again.
 
+**Why is there no Create All for free poisons?** The game doesn't allow it. With Reagent Economy, its own Poisons window drops the Create All button, and it makes one free poison per craft no matter how many an addon asks for. Each craft also needs a real click or key press behind it, so no addon can carry on by itself after one click. One click and then the wheel is the quickest way the game permits.
+
 Your wheel and Space go back to normal as soon as a batch ends, when you close Poisons or enter combat, or after 20 seconds without a craft. Reported by players: free poisons don't raise your Poisons skill, so level it before taking the perk.
 
 ## Commands

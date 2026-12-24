@@ -182,7 +182,7 @@ function SD:DescribeStep(step)
         local title = ("Make %d %s"):format(made, NameOf(step.entry))
         if made ~= crafts then title = title .. (" (%d crafts)"):format(crafts) end
         return title, ("In %s (opens when you click below)"):format(step.entry.cook and "Cooking" or "Poisons"),
-            SD:IsFree(SD:BestRank(step.entry)) and "Click Make once, then keep rolling the mouse wheel (or tapping Space) until it's done. Stand still, and keep the pointer off the Poisons window: there the wheel scrolls its list."
+            SD:IsFree(SD:BestRank(step.entry)) and "Click Make once, then keep rolling the mouse wheel (or tapping Space) until it's done: the game has no Create All for free poisons, only one per press. Stand still, and keep the pointer off the Poisons window: there the wheel scrolls its list."
                 or "Click Make once and stand still: it makes the whole batch."
     elseif step.kind == "learn" then
         local what = step.rank and self:ItemName(step.rank.item) or NameOf(step.entry)
