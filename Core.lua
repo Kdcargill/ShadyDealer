@@ -27,6 +27,9 @@ local DEFAULTS = {
     depositExtra = false,      -- put what's over your targets in the bank when you open it
     useAlts = true,            -- show what your other characters hold (Syndicator)
     preferCheaper = true,      -- buy at the Auction House when Auctionator says it's cheaper
+    lockboxTrade = true,       -- the Pick Lock icon beside the trade window (Lockbox.lua)
+    lockboxNote = true,        -- a line in the returned letter saying who picked it (Lockbox.lua)
+    lockboxMail = true,        -- the lockbox window beside the mailbox (Lockbox.lua)
     alertDungeon = true,       -- check supplies when entering a dungeon or joining a group
     alertNewRanks = true,      -- say when your trainer has a better poison rank
     mainHandPoison = "instant",
@@ -47,7 +50,7 @@ local DEFAULTS = {
         shown = true, locked = false, scale = 1, iconSize = 30, spacing = 2,
         -- showWeapons: the main/off hand poison icons. nil until you choose: then shown,
         -- unless EllesmereUI's buff reminders already remind you about weapon poisons.
-        showShop = true, showBlinding = true, showRestock = true, columns = 5,
+        showShop = true, showPickLock = true, showBlinding = true, showRestock = true, columns = 5,
         point = "CENTER", relPoint = "CENTER", x = 0, y = -220,
     },
 }
@@ -84,7 +87,7 @@ end
 -------------------------------------------------------------------------------
 SD.DEFAULT_PROFILE = "Default"
 local SCHEMA = 7
-local CHAR_KEYS = { learned = true, lastRankAlert = true, lastRestockerNote = true, profilesMoved = true, mail = true }
+local CHAR_KEYS = { learned = true, lastRankAlert = true, lastRestockerNote = true, profilesMoved = true, mail = true, lockboxes = true }
 
 -- Older settings, saved by earlier versions, brought up to date.
 local function Upgrade(p)

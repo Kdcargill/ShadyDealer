@@ -378,12 +378,25 @@ do
                          "AUCTION_HOUSE_PURCHASE_COMPLETED", "CHAT_MSG_SYSTEM" }) do
         ev:RegisterEvent(e)
     end
+    -- WoW Forever doesn't reliably send MAIL_CLOSED. The mail window hiding always ends the
+    -- visit (the game closes the mailbox then), and so does the interaction ending.
+    pcall(ev.RegisterEvent, ev, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
+    local MAILBOX = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.MailInfo or 17
+    local watched
+    local function Closed()
+        mailOpen = false
+        if SD.LockboxMailClosed then SD:LockboxMailClosed() end
+    end
     ev:SetScript("OnEvent", function(_, event, a1, a2)
         if event == "MAIL_SHOW" then
             mailOpen = true
+            if MailFrame and watched ~= MailFrame then
+                watched = MailFrame
+                MailFrame:HookScript("OnHide", Closed)
+            end
             C_Timer.After(0.5, function() SD:ScanMail() end)   -- the inbox fills in a moment later
-        elseif event == "MAIL_CLOSED" then
-            mailOpen = false
+        elseif event == "MAIL_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and a1 == MAILBOX) then
+            Closed()
         elseif event == "MAIL_INBOX_UPDATE" then
             if soon then return end                             -- it comes in bursts: read once
             soon = true

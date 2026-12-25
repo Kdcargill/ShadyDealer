@@ -212,6 +212,15 @@ function SD:LayoutHUD()
         end
     end
     if not shopPlaced then order[#order + 1] = buttons.shop end
+    -- Pick Lock sits next to the vendor button, before the poisons.
+    if hud.showPickLock ~= false and self:KnowsPickLock() then
+        local at = #order + 1
+        for i, b in ipairs(order) do
+            if b == buttons.shop then at = i + 1 break end
+            if b.entry and b.entry.isPoison then at = i break end
+        end
+        table.insert(order, at, buttons.picklock)
+    end
 
     -- Two blocks, `columns` icons across (5 by default): everything else on top, the
     -- poisons below, starting on their own row. More than fit flow down into new rows.
@@ -279,7 +288,8 @@ function SD:BarButtons() return order end
 function SD:BarOrder()
     local out = {}
     for i, b in ipairs(order) do
-        out[i] = b.entry and b.entry.key or (b.slot and ("weapon" .. b.slot)) or (b == buttons.shop and "shop") or "?"
+        out[i] = b.entry and b.entry.key or (b.slot and ("weapon" .. b.slot)) or (b == buttons.shop and "shop")
+            or (b == buttons.picklock and "picklock") or "?"
     end
     return out
 end
@@ -326,6 +336,8 @@ function SD:UpdateHUD()
             btn.count:SetText(n > 0 and n or "")
             btn.icon:SetDesaturated(n == 0)
             btn.setBorder(0, 0, 0, 1)
+        elseif btn == buttons.picklock then
+            self:UpdatePickLockButton(btn)
         end
     end
 end
@@ -340,6 +352,7 @@ function SD:BarMenuItems()
         { text = "Main and off hand poisons", get = function() return SD:ShowWeaponIcons() end, set = set("showWeapons") },
         { text = "Blinding Powder", get = function() return hud.showBlinding end, set = set("showBlinding") },
         { text = "Vendor button", get = function() return hud.showShop end, set = set("showShop") },
+        { text = "Pick Lock button", get = function() return hud.showPickLock ~= false end, set = set("showPickLock") },
         { text = "Restock strip", get = function() return hud.showRestock ~= false end, set = set("showRestock") },
         { text = "Lock the bar", get = function() return hud.locked end, set = set("locked") },
     }
@@ -416,6 +429,7 @@ function SD:InitHUD()
     buttons.weapon16 = WeaponButton(16)
     buttons.weapon17 = WeaponButton(17)
     buttons.shop = ShopButton()
+    buttons.picklock = Decorate(self:MakePickLockButton(bar))
 
     -- Secure buttons are made now, never in combat.
     for _, entry in ipairs(SD.POISONS) do buttons[entry.key] = PoisonButton(entry) end

@@ -6,7 +6,7 @@ import os, sys
 from lupa import lua51
 
 folder = sys.argv[1]
-FILES = ["Data.lua", "VendorData.lua", "TaxiData.lua", "Style.lua", "Core.lua", "Vendors.lua", "Arrow.lua", "Alerts.lua", "Route.lua", "Options.lua", "HUD.lua", "Auction.lua", "Extras.lua", "Steps.lua", "Minimap.lua"]
+FILES = ["Data.lua", "VendorData.lua", "TaxiData.lua", "Style.lua", "Core.lua", "Vendors.lua", "Arrow.lua", "Alerts.lua", "Route.lua", "Options.lua", "HUD.lua", "Auction.lua", "Extras.lua", "Lockbox.lua", "Steps.lua", "Minimap.lua"]
 
 lua = lua51.LuaRuntime(unpack_returned_tuples=True)
 
@@ -1640,6 +1640,319 @@ do -- Reagent Economy: poisons without reagents
     assert(table.concat(SD:StatusLines(), " "):find("Reagent Economy perk"), "in the status")
     C_TradeSkillUI, BAGS = savedTS, savedBags
     FireEvent("TRAIT_CONFIG_UPDATED")
+end
+-- Lockboxes: the bar's Pick Lock button, and mail in -> pick -> mail back
+do
+    local G = _G
+    local names = { "C_Container", "C_TooltipInfo", "ItemLocation", "C_SkillInfo", "GetInboxNumItems", "GetInboxHeaderInfo", "GetInboxItem",
+        "TakeInboxItem", "hooksecurefunc", "IsPlayerSpell", "GetCursorInfo", "ClearCursor", "HasSendMailItem", "GetSendMailItem",
+        "ClickSendMailItemButton", "SendMail", "ClearSendMail", "GetTime", "time", "InCombatLockdown" }
+    local saved, savedGuid = {}, C_Item.GetItemGUID
+    for _, n in ipairs(names) do saved[n] = G[n] end
+    local now, skill, inbox, bag, letter, cursor, mailed, mailable = 5000, 100, {}, {}, nil, nil, {}, true
+    GetTime = function() return now end
+    time = function() return now end
+    IsPlayerSpell = function(id) return id == 1804 or saved.IsPlayerSpell(id) end
+    C_SkillInfo = { GetNumSkillLines = function() return 1 end,
+        GetSkillLineInfo = function() return { skillID = 633, rank = skill, modifier = 0, tempPoints = 0 } end }
+    local function Tip(b) return b and { lines = { { leftText = "Box" }, { leftText = b.locked and "Locked" or "Right Click to Open" } } } end
+    C_TooltipInfo = { GetBagItem = function(_, s) return Tip(bag[s]) end, GetInboxItem = function(i) return Tip(inbox[i]) end }
+    ItemLocation = { CreateFromBagAndSlot = function(_, _, s) return s end }
+    C_Item.GetItemGUID = function(s) return bag[s] and bag[s].guid end
+    C_Container = {
+        GetContainerNumSlots = function(b) return b == 0 and 8 or 0 end,
+        GetContainerNumFreeSlots = function() return 4, 0 end,
+        GetContainerItemInfo = function(b, s) local x = b == 0 and bag[s]; return x and { itemID = x.id, stackCount = 1 } or nil end,
+        PickupContainerItem = function(_, s) cursor = s end,
+    }
+    GetCursorInfo = function() if cursor then return "item" end end
+    ClearCursor = function() cursor = nil end
+    ClickSendMailItemButton = function() if mailable then letter, cursor = cursor, nil end end
+    HasSendMailItem = function(i) return i == 1 and letter ~= nil end
+    GetSendMailItem = function() if letter then return "Box", bag[letter].id end end
+    ClearSendMail = function() letter = nil end
+    SendMail = function(to, _, body) mailed[#mailed + 1] = { to = to, guid = bag[letter].guid, body = body } end
+    GetInboxNumItems = function() return #inbox end
+    GetInboxHeaderInfo = function(i) local m = inbox[i]
+        return nil, nil, m.from, "hi", 0, m.cod or 0, 30, 1, true, m.returned, false, m.from ~= "Auction House", false end
+    GetInboxItem = function(i, a) local m = inbox[i]; if m and a == 1 then return "Box", m.id, nil, 1 end end
+    local hold = false
+    local function Deliver(m) for s = 1, 8 do if not bag[s] then bag[s] = m; break end end; FireEvent("BAG_UPDATE_DELAYED") end
+    TakeInboxItem = function(i) local m = table.remove(inbox, i); if not hold then TAKEN = m end end
+    hooksecurefunc = function(name, fn)
+        if name ~= "TakeInboxItem" then return end
+        local f = TakeInboxItem
+        -- the hook sees the letter as it still is: the game hands the item over later
+        TakeInboxItem = function(i, a) fn(i, a); f(i, a) end
+    end
+    local function Frame_() return ShadyDealerLockboxGo end
+    local function Click()
+        local b = Frame_()
+        assert(b._scripts.OnClick == nil, "the game's secure click is never replaced")
+        local aimed = b:GetAttribute("type1") == "spell" and b:GetAttribute("target-slot")
+        b._scripts.PostClick(b, "LeftButton", true)
+        b._scripts.PostClick(b, "LeftButton", false)
+        if TAKEN then local m = TAKEN; TAKEN = nil; Deliver(m) end
+        if aimed then
+            assert(bag[aimed].locked, "only ever aims at a locked box")
+            bag[aimed].locked = false
+            FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 1804)
+        end
+        now = now + 1
+    end
+    local function Sent() bag[letter] = nil; letter = nil; FireEvent("MAIL_SEND_SUCCESS") end
+
+    -- two identical boxes from two friends, one too hard, and mail that isn't a friend's locked box
+    inbox = { { from = "Bob", id = 4634, guid = "g1", locked = true }, { from = "Al", id = 4634, guid = "g2", locked = true },
+        { from = "Cy", id = 5758, guid = "g3", locked = true }, { from = "Auction House", id = 4634, guid = "g4", locked = true },
+        { from = "Di", id = 4634, guid = "g5", locked = true, cod = 5 }, { from = "Ed", id = 4634, guid = "g6", locked = true, returned = true },
+        { from = "Flo", id = 4634, guid = "g7" }, { from = "Gus", id = 999, guid = "g8" } }
+    -- one of your own, the same kind: picked by the bar, never mailed
+    bag[1] = { id = 4634, guid = "mine", locked = true }
+    FireEvent("MAIL_SHOW")
+    assert(ShadyDealerLockboxes and ShadyDealerLockboxes:IsShown(), "window opens")
+    assert(SD:LockboxStep().kind == "take" and SD:LockboxStep().left == 2, "two to do: " .. SD:LockboxStep().left)
+    assert(SD:LockboxStep().tooHard.id == 5758, "Cy's box needs more skill")
+    for _, who in ipairs({ { "Bob", "g1" }, { "Al", "g2" } }) do
+        assert(Frame_():GetAttribute("type1") == nil, "nothing to cast yet")
+        Click()
+        local st = SD:LockboxStep()
+        assert(st.kind == "pick" and st.box.guid == who[2] and st.box.from == who[1], "pick next: " .. st.kind)
+        assert(Frame_():GetAttribute("target-slot") == st.box.slot, "aimed at it")
+        Click()
+        assert(SD:LockboxStep().kind == "send" and Frame_():GetAttribute("type1") == nil, "send next, spell off")
+        -- a letter of your own is left alone
+        SendMailNameEditBox = { GetText = function() return "Zed" end }
+        Click(); assert(#mailed == 0 or mailed[#mailed].guid ~= who[2], "your own letter first")
+        SendMailNameEditBox = nil
+        -- refused by the game: nothing sent, nothing left on the cursor
+        mailable = false; Click(); mailable = true
+        assert(not cursor and not letter and (#mailed == 0 or mailed[#mailed].guid ~= who[2]), "refused cleanly")
+        Click()
+        local last = mailed[#mailed]
+        assert(last and last.to == who[1] and last.guid == who[2], "back to the one who sent it")
+        assert(last.body == "Lockpicking brought to you by The ShadyDealer", "signed")
+        Click(); assert(mailed[#mailed] == last, "not sent twice while waiting")
+        -- MAIL_FAILED: emptying the letter makes the game say MAIL_SEND_SUCCESS (Forever, Dec 25), which isn't a send
+        for _, first in ipairs({ true, false }) do
+            local clear, printed = ClearSendMail, #PRINTS
+            ClearSendMail = function() letter = nil; FireEvent("MAIL_SEND_SUCCESS") end
+            if first then FireEvent("UI_ERROR_MESSAGE", 1, "Some reason") end
+            FireEvent("MAIL_FAILED")
+            if not first then FireEvent("UI_ERROR_MESSAGE", 1, "Some reason") end
+            ClearSendMail = clear
+            local said = table.concat(PRINTS, " ", printed + 1)
+            assert(said:find("refused") and not said:find("Sent "), "says it wasn't sent: " .. said)
+            assert(not first or said:find("Some reason"), "with the game's reason")
+            assert(ShadyDealerLockboxes.note._text == nil or ShadyDealerLockboxes.note._text:find("Some reason"), "in the window too")
+            assert(SD.char.lockboxes[who[2]] and SD:LockboxStep().kind == "send", "still knows who it's from, can try again")
+            SD.db.lockboxNote = first
+            Click(); assert(#mailed > 0 and mailed[#mailed] ~= last and mailed[#mailed].to == who[1], "sent again")
+            assert((mailed[#mailed].body ~= "") == first, "the line has a switch")
+            last = mailed[#mailed]
+        end
+        SD.db.lockboxNote = true
+        Sent()
+        assert(not SD.char.lockboxes[who[2]], "forgotten once sent")
+    end
+    -- names as Forever may give them, a box taken out of the letter meanwhile, and the mailbox closing
+    do
+        local after, later, n = C_Timer.After, {}, #mailed
+        local slot = 8
+        local function Case(from, to)
+            bag[slot] = { id = 4634, guid = "n" }
+            SD.char.lockboxes.n = { from = from, id = 4634, at = now, locked = true }
+            FireEvent("BAG_UPDATE_DELAYED")
+            Click()
+            assert(#mailed == n + 1 and mailed[#mailed].to == to, from .. " -> " .. tostring(mailed[#mailed].to))
+            n = #mailed
+            Sent()
+        end
+        Case("Ann Smith", "Ann Smith"); Case("Ann Smith-camwowus1realm2x", "Ann Smith"); Case("Ann-Smith", "Ann Smith"); Case("Ann", "Ann")
+        for _, how in ipairs({ "out", "closed" }) do
+            bag[slot] = { id = 4634, guid = "n" }
+            SD.char.lockboxes.n = { from = "Ann Smith", id = 4634, at = now, locked = true }
+            FireEvent("BAG_UPDATE_DELAYED")
+            C_Timer.After = function(t, fn) if t == 0.5 then later[#later + 1] = fn else fn() end end
+            Click()
+            C_Timer.After = after
+            assert(#mailed == n and #later == 1 and SD:LockboxStep().kind == "wait", "waits before sending")
+            if how == "out" then letter = nil else SD:LockboxMailClosed(); letter = nil end
+            later[1](); later = {}
+            assert(#mailed == n, how .. ": nothing sent")
+        end
+        -- "Internal Bag Error": it was only just picked. It goes again by itself, and other boxes don't wait for it
+        local tick
+        for _, f in ipairs(EVENT_FRAMES) do if f._events and f._events.UI_ERROR_MESSAGE and f._events.MAIL_SEND_SUCCESS then tick = f._scripts.OnUpdate end end
+        local function Fail(first)
+            if first then FireEvent("UI_ERROR_MESSAGE", 1, "Internal Bag Error") end
+            FireEvent("MAIL_FAILED")
+            if not first then FireEvent("UI_ERROR_MESSAGE", 1, "Internal Bag Error") end
+        end
+        SD.char.lockboxes.n.from, SD.char.lockboxes.n.locked = "Ann Smith", true
+        bag[slot] = { id = 4634, guid = "n" }
+        FireEvent("MAIL_SHOW"); FireEvent("BAG_UPDATE_DELAYED")
+        Click(); assert(#mailed == n + 1)
+        local printed = #PRINTS
+        Fail(true)
+        assert(#PRINTS == printed and SD:LockboxStep().later, "quietly waits")
+        SD:LockboxMailClosed(); FireEvent("MAIL_SHOW"); FireEvent("BAG_UPDATE_DELAYED"); Click(); Fail(true); table.remove(mailed)
+        assert(SD:LockboxStep().later == 4, "counts down: " .. tostring(SD:LockboxStep().later))
+        tick(nil, 1); assert(#mailed == n + 1, "not before its time")
+        now = now + 5; tick(nil, 1); assert(#mailed == n + 2, "goes again without a click")
+        tick(nil, 1); assert(#mailed == n + 2, "once")
+        Fail(true)
+        bag[7] = { id = 4634, guid = "n2", locked = true }
+        SD.char.lockboxes.n2 = { from = "Bea Jones", id = 4634, at = now, locked = true }
+        assert(SD:LockboxStep().kind == "pick" and SD:LockboxStep().box.guid == "n2", "the next box meanwhile")
+        bag[7] = nil; SD.char.lockboxes.n2 = nil
+        for i = 3, 6 do now = now + 30; tick(nil, 1); assert(#mailed == n + i, "try " .. i); Fail(true) end
+        now = now + 60; tick(nil, 1); assert(#mailed == n + 6, "then it stops")
+        assert(table.concat(PRINTS, " ", printed + 1):find("Internal Bag Error") and SD:LockboxStep().kind == "send", "and says why")
+        Click(); Fail(false); assert(SD:LockboxStep().later, "a click starts over; reason after the failure works too")
+        SD:LockboxMailClosed(); now = now + 60; tick(nil, 1); assert(#mailed == n + 7, "never by itself after the mailbox closed")
+        Click(); Sent(); assert(not SD.char.lockboxes.n, "sent in the end")
+        for _ = 1, 8 do table.remove(mailed) end
+        bag[slot] = nil; SD.char.lockboxes.n = nil
+        for _ = 1, 4 do table.remove(mailed) end
+    end
+    assert(#mailed == 6 and SD:LockboxStep().kind == "none" and #inbox == 6, "done; the rest stays in the mail")
+    assert(bag[1].locked, "your own box wasn't touched")
+    -- the bar: your own box, one click each
+    SD:LayoutHUD()
+    local order = table.concat(SD:BarOrder(), ",")
+    assert(order:find("shop,picklock"), "next to the vendor button: " .. order)
+    local pb = ShadyDealerPickLock
+    assert(pb:GetAttribute("type1") == "spell" and pb:GetAttribute("target-slot") == 1, "aimed at your box")
+    bag[1].locked = false; SD:LayoutHUD()
+    assert(pb:GetAttribute("type1") == nil and pb:GetAttribute("target-slot") == nil, "a picked box is never aimed at")
+    bag[1] = { id = 5758, guid = "hard", locked = true }; SD:LayoutHUD()
+    assert(pb:GetAttribute("type1") == nil, "too hard: not aimed at")
+    skill = 300; SD:LayoutHUD(); assert(pb:GetAttribute("type1") == "spell", "enough skill now")
+    -- just picked but still reading Locked: not picked again
+    pb._scripts.PostClick(pb, "LeftButton", false)
+    FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 1804)
+    assert(pb:GetAttribute("type1") == nil, "settling")
+    now = now + 5; SD:LayoutHUD(); assert(pb:GetAttribute("type1") == "spell", "still locked: offered again")
+    -- combat: the buttons are left as they are
+    InCombatLockdown = function() return true end
+    bag[1] = nil; SD:UpdateHUD(); assert(pb:GetAttribute("type1") == "spell", "untouched in combat")
+    InCombatLockdown = saved.InCombatLockdown
+    -- by hand, two identical boxes from two people at once: not guessed
+    SD.db.lockboxMail = true
+    inbox = { { from = "Bob", id = 4634, guid = "h1", locked = true }, { from = "Al", id = 4634, guid = "h2", locked = true } }
+    bag = {}
+    hold = true
+    TakeInboxItem(1, 1); TakeInboxItem(1, 1)
+    hold = false
+    bag[1] = { id = 4634, guid = "h1", locked = true }; bag[2] = { id = 4634, guid = "h2", locked = true }
+    FireEvent("BAG_UPDATE_DELAYED")
+    assert(not SD.char.lockboxes.h1 and not SD.char.lockboxes.h2, "unsure: left alone")
+    bag = {}
+    -- the mailbox's own button: there with no lockboxes at all, opens and closes the window
+    inbox = {}
+    MailFrame = CreateFrame("Frame"); rawset(MailFrame, "CloseButton", CreateFrame("Button", nil, MailFrame))
+    FireEvent("MAIL_CLOSED"); MailFrame:Hide(); ShadyDealerLockboxes:Hide(); MailFrame:Show()
+    FireEvent("MAIL_SHOW")
+    local mbtn = ShadyDealerMailButton
+    assert(mbtn and mbtn:IsShown() and mbtn:GetParent() == MailFrame, "button on the mailbox")
+    assert(not ShadyDealerLockboxes:IsShown(), "no boxes: the window waits for a click")
+    mbtn._scripts.OnClick(mbtn, "LeftButton")
+    assert(ShadyDealerLockboxes:IsShown(), "opens when empty")
+    FireEvent("MAIL_INBOX_UPDATE"); assert(ShadyDealerLockboxes:IsShown(), "and stays")
+    mbtn._scripts.OnClick(mbtn, "LeftButton")
+    assert(not ShadyDealerLockboxes:IsShown(), "click again closes")
+    mbtn._scripts.OnClick(mbtn, "LeftButton")
+    FireEvent("MAIL_CLOSED"); MailFrame:Hide(); FireEvent("BAG_UPDATE_DELAYED")
+    assert(not ShadyDealerLockboxes:IsShown(), "closes with the mailbox")
+    -- WoW Forever: no MAIL_CLOSED, only the mail window hiding, or the interaction ending
+    for _, how in ipairs({ "hide", "interaction" }) do
+        MailFrame:Show(); FireEvent("MAIL_SHOW")
+        mbtn._scripts.OnClick(mbtn, "LeftButton")
+        assert(ShadyDealerLockboxes:IsShown() and SD:MailboxOpen(), "open")
+        MailFrame:Hide()
+        if how == "hide" then MailFrame._scripts.OnHide(MailFrame) else FireEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 17) end
+        assert(not SD:MailboxOpen() and not ShadyDealerLockboxes:IsShown(), "window closes with the mailbox: " .. how)
+    end
+    MailFrame:Show(); FireEvent("MAIL_SHOW")
+    -- switched off, or not a lockpicker
+    SD.db.lockboxMail = false; SD:Changed("settings"); FireEvent("BAG_UPDATE_DELAYED")
+    assert(not ShadyDealerLockboxes:IsShown() and not mbtn:IsShown(), "switched off")
+    SD.db.lockboxMail = true
+    SD.db.hud.showPickLock = false; SD:LayoutHUD()
+    assert(not table.concat(SD:BarOrder(), ","):find("picklock"), "hidden by the switch")
+    SD.db.hud.showPickLock = true
+    -- in a trade: only for a locked box in the "Will not be traded" slot
+    do
+        local link, tip
+        TradeFrame = CreateFrame("Frame"); TradeFrame:Hide()
+        local waiting
+        GetTradeTargetItemInfo = function(i) if i == 7 and link then return "Box", 1, 1, 1, true, waiting, 1 end end
+        GetTradeTargetItemLink = function(i) return i == 7 and link or nil end
+        C_TooltipInfo.GetTradeTargetItem = function(i) return i == 7 and tip or nil end
+        local function Put(id, locked) link = id and ("item:" .. id); tip = id and Tip({ locked = locked }); FireEvent("TRADE_TARGET_ITEM_CHANGED") end
+        skill = 100
+        FireEvent("TRADE_SHOW")
+        Put(4634, true); assert(not ShadyDealerTradePick, "no trade window: nothing")
+        TradeFrame:Show()
+        Put(nil); assert(not ShadyDealerTradePick, "empty slot: nothing")
+        Put(4634, false); assert(not ShadyDealerTradePick, "not locked: nothing")
+        Put(4634, true)
+        local tb = ShadyDealerTradePick
+        assert(tb and tb:IsShown() and tb.glow:IsShown(), "glows when you can pick it")
+        assert(tb:GetAttribute("type1") == "macro" and tb:GetAttribute("macrotext1") == "/cast Pick Lock\n/click TradeRecipientItem7ItemButton", "picks that slot")
+        -- too hard: still there, no glow, no spell, and the reason on hover
+        Put(5758, true)
+        assert(tb:IsShown() and not tb.glow:IsShown() and tb:GetAttribute("type1") == nil, "too hard: no glow, no cast")
+        local savedTip, told = SD.Style.Tooltip, nil
+        SD.Style.Tooltip = function(_, _, lines) told = lines end
+        tb._scripts.OnEnter(tb)
+        SD.Style.Tooltip = savedTip
+        assert(told[1]:find("isn't high enough") and told[2][2] == 225 and told[3][2] == 100, "says why")
+        -- a rogue too low to know Pick Lock: the same grey icon, with its own reason
+        do
+            local knows = IsPlayerSpell
+            IsPlayerSpell = function(id) return id ~= 1804 and knows(id) end
+            Put(4634, true)
+            assert(tb:IsShown() and not tb.glow:IsShown() and tb:GetAttribute("type1") == nil and tb:GetAttribute("macrotext1") == nil, "doesn't know it: grey")
+            local tipWas = SD.Style.Tooltip
+            SD.Style.Tooltip = function(_, _, lines) told = lines end
+            tb._scripts.OnEnter(tb)
+            SD.Style.Tooltip = tipWas
+            assert(told[1]:find("don't know Pick Lock") and told[2][2] == 70, "says why")
+            IsPlayerSpell = knows
+            Put(4634, true); assert(tb.glow:IsShown(), "learned: glows")
+        end
+        -- the spell waits on the box until both accept: the icon goes, and says so once
+        Put(4634, true)
+        tb._scripts.PostClick(tb, "LeftButton", false)
+        waiting = "Pick Lock"; FireEvent("TRADE_TARGET_ITEM_CHANGED")
+        assert(not tb:IsShown() and PRINTS[#PRINTS]:find("both accept"), "spell waiting: gone")
+        local said = #PRINTS
+        FireEvent("TRADE_UPDATE"); assert(#PRINTS == said, "said once")
+        waiting = nil; FireEvent("TRADE_TARGET_ITEM_CHANGED"); assert(tb:IsShown(), "spell taken off again: back")
+        -- picked: gone, even while the box still reads Locked; a new box brings it back
+        Put(4634, true)
+        tb._scripts.PostClick(tb, "LeftButton", false)
+        FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 1804)
+        FireEvent("TRADE_UPDATE"); assert(not tb:IsShown(), "picked: gone")
+        Put(nil); Put(4634, true); assert(tb:IsShown(), "another box: back")
+        -- left alone in combat; gone with the trade, and with the switch
+        InCombatLockdown = function() return true end
+        Put(nil); assert(tb:IsShown(), "not touched in combat")
+        InCombatLockdown = saved.InCombatLockdown
+        Put(4634, true); TradeFrame:Hide(); FireEvent("TRADE_CLOSED"); assert(not tb:IsShown(), "trade over")
+        TradeFrame:Show(); FireEvent("TRADE_SHOW"); assert(tb:IsShown(), "shown again")
+        SD.db.lockboxTrade = false; FireEvent("TRADE_UPDATE"); assert(not tb:IsShown(), "switched off")
+        SD.db.lockboxTrade = true
+        TradeFrame, GetTradeTargetItemLink, GetTradeTargetItemInfo = nil, nil, nil
+    end
+    FireEvent("MAIL_CLOSED")
+    MailFrame = nil
+    for _, n in ipairs(names) do G[n] = saved[n] end
+    C_Item.GetItemGUID = savedGuid
+    TAKEN = nil
+    SD:LayoutHUD()
 end
 return table.concat(PRINTS, "\n")
 '''

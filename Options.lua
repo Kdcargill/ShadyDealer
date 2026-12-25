@@ -372,6 +372,29 @@ Build["Settings:Tracker Bar"] = function(W, parent, y)
         getValue = function() return SD.db.hud.showBlinding end,
         setValue = function(v) HudSet("showBlinding", v) end,
     }); y = y - h
+    _, h = W:SectionHeader(parent, "Lockboxes", y); y = y - h
+    _, h = W:DualRow(parent, y, {
+        type = "toggle", text = "Show the Pick Lock button",
+        tooltip = "Next to the vendor button. Each click picks the next locked box in your bags; it never opens them.",
+        getValue = function() return SD.db.hud.showPickLock ~= false end,
+        setValue = function(v) HudSet("showPickLock", v) end,
+    }, {
+        type = "toggle", text = "Lockbox window at the mailbox",
+        tooltip = "When someone has mailed you a locked box, a small window beside the mailbox takes it out, picks it and sends it back unopened: one click per step. The ShadyDealer button by the mailbox's X opens it any time.",
+        getValue = function() return SD.db.lockboxMail ~= false end,
+        setValue = function(v) Set("lockboxMail", v) end,
+    }); y = y - h
+    _, h = W:DualRow(parent, y, {
+        type = "toggle", text = "Pick Lock icon when trading",
+        tooltip = "When the other player puts a locked box in the \"Will not be traded\" slot, a Pick Lock icon shows beside the trade window. It glows when you can pick the box; otherwise hover over it to see the skill it needs.",
+        getValue = function() return SD.db.lockboxTrade ~= false end,
+        setValue = function(v) Set("lockboxTrade", v) end,
+    }, {
+        type = "toggle", text = "Sign the letters I send back",
+        tooltip = "Lockboxes you mail back come with this line: \"Lockpicking brought to you by The ShadyDealer\".",
+        getValue = function() return SD.db.lockboxNote ~= false end,
+        setValue = function(v) Set("lockboxNote", v) end,
+    }); y = y - h
     _, h = W:SectionHeader(parent, "Minimap Button", y); y = y - h
     _, h = W:DualRow(parent, y, {
         type = "toggle", text = "Show the minimap button",

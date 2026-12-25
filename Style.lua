@@ -127,7 +127,8 @@ function Style.Button(btn, text, size, onClick)
         setBorder(1, 1, 1, 0.3); label:SetTextColor(1, 1, 1, 0.85)
         bg:SetColorTexture(Style.BTN_BG[1], Style.BTN_BG[2], Style.BTN_BG[3], 0.6)
     end)
-    btn:SetScript("OnClick", function(self, button) if onClick then onClick(self, button) end end)
+    -- no click of ours: leave the button's own alone (replacing a secure button's breaks it)
+    if onClick then btn:SetScript("OnClick", function(self, button) onClick(self, button) end) end
     return btn
 end
 

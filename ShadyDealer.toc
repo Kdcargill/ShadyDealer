@@ -27,5 +27,6 @@ Options.lua
 HUD.lua
 Auction.lua
 Extras.lua
+Lockbox.lua
 Steps.lua
 Minimap.lua
