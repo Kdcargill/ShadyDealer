@@ -24,6 +24,7 @@ local DEFAULTS = {
     useShortestPath = true,
     useBank = true,            -- supplies in your bank count (the guide adds a bank step)
     takeFromBank = true,       -- take the guide's bank items out when you open the bank
+    depositExtra = false,      -- put what's over your targets in the bank when you open it
     useAlts = true,            -- show what your other characters hold (Syndicator)
     preferCheaper = true,      -- buy at the Auction House when Auctionator says it's cheaper
     alertDungeon = true,       -- check supplies when entering a dungeon or joining a group

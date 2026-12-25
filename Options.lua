@@ -210,6 +210,12 @@ Build["Vendors:Auto Buy"] = function(W, parent, y)
         getValue = function() return SD.db.takeFromBank ~= false end,
         setValue = function(v) Set("takeFromBank", v) end,
     }); y = y - h
+    _, h = W:DualRow(parent, y, {
+        type = "toggle", text = "Put my extras in the bank",
+        tooltip = "Open the bank, and any powder, tea or poison you carry beyond the number you keep (Supplies) goes in; exactly that number stays in your bags. Anything set to 0 is left alone, and so are reagents.",
+        getValue = function() return SD.db.depositExtra == true end,
+        setValue = function(v) Set("depositExtra", v) end,
+    }, Blank()); y = y - h
     _, h = W:SectionHeader(parent, "Finding a Vendor", y); y = y - h
     _, h = W:DualRow(parent, y, {
         type = "toggle", text = "Step-by-step guide",

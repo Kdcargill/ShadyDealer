@@ -1,6 +1,7 @@
 -- ShadyDealer: working with the rest of your setup.
 --   Bank and alts   your own bank counts toward targets (the guide adds a bank step,
---                   and takes its items out when you open the bank);
+--                   and takes its items out when you open the bank); extras beyond
+--                   your targets can go in when you open it;
 --   Mailbox         what waits in your mail (Auction House buys arrive there) counts too:
 --                   the guide adds a mailbox step instead of buying it again;
 --                   Syndicator, when installed, tells what your other characters hold.
@@ -25,12 +26,13 @@ function SD:BankCount(itemID)
 end
 
 -------------------------------------------------------------------------------
--- Taking the guide's bank items out
+-- Taking the guide's bank items out, and putting extras in
 -------------------------------------------------------------------------------
 -- One move at a time: the next starts only once the game has finished the last,
--- and each is sized from what your bags hold then, so you get the exact number.
+-- and each is sized from what your bags hold then, so the exact number moves.
 local bankOpen = false
-local taking        -- { goals = { { id, want, goal } }, move, tries, took }
+local job           -- { put, goals = { { id, want, goal } }, move, tries, after }: put = into the bank;
+                    -- goal = how many your bags end up with
 local POLL, MAX_POLLS = 0.1, 40
 
 function SD:IsBankOpen() return bankOpen end
@@ -49,15 +51,21 @@ local function BankBags()
     return bags
 end
 
+local function OwnBags()
+    local bags = {}
+    for bag = 0, NUM_BAG_SLOTS or 4 do bags[#bags + 1] = bag end
+    return bags
+end
+
 local function SlotLocked(bag, slot)
     local info = C_Container.GetContainerItemInfo(bag, slot)
     return info and info.isLocked or false
 end
 
--- The bank stack to take from: the smallest that covers it, else the biggest.
-local function BankStack(id, need)
+-- The stack to move from: the smallest that covers it, else the biggest.
+local function StackIn(bags, id, need)
     local best
-    for _, bag in ipairs(BankBags()) do
+    for _, bag in ipairs(bags) do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info and info.itemID == id and not info.isLocked then
@@ -71,12 +79,12 @@ local function BankStack(id, need)
     return best
 end
 
--- Where up to n of an item fit in your bags, and how many: a stack with room for
+-- Where up to n of an item fit in these bags, and how many: a stack with room for
 -- all of it, else an empty slot, else a stack with room for some.
-local function BagSpace(id, n)
+local function SpaceIn(bags, id, n)
     local maxStack = C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(id) or 1
     local empty, partial
-    for bag = 0, NUM_BAG_SLOTS or 4 do
+    for _, bag in ipairs(bags) do
         local _, family = C_Container.GetContainerNumFreeSlots(bag)
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -93,87 +101,136 @@ local function BagSpace(id, n)
     return empty or partial
 end
 
--- Done, or stopped: say what came out, and why it stopped if it did.
-local function Finish(problem)
-    local t = taking
-    taking = nil
-    if not t then return end
-    local took = {}
-    for _, g in ipairs(t.goals) do
-        local n = math.min(g.want, SD:Count(g.id) - (g.goal - g.want))
-        if n > 0 then took[#took + 1] = ("%d %s"):format(n, SD:ItemName(g.id)) end
-    end
-    if #took > 0 then SD:Print("Took " .. table.concat(took, ", ") .. " out of your bank.") end
-    if problem then SD:Print(problem) end
+-- How many of a goal's items still have to move.
+local function Left(g)
+    local over = job.put and 1 or -1
+    return math.max(0, (SD:Count(g.id) - g.goal) * over)
 end
 
-local function TakeNext()
-    local t = taking
-    if not t then return end
-    if not bankOpen then return Finish("The bank closed before everything was out.") end
-    local function Wait(problem)
-        t.tries = t.tries + 1
-        if t.tries > MAX_POLLS then return Finish(problem) end
-        C_Timer.After(POLL, TakeNext)
+-- Done, or stopped: say what moved, and why it stopped if it did.
+local function Finish(problem)
+    local j = job
+    if not j then return end
+    local moved = {}
+    for _, g in ipairs(j.goals) do
+        local n = g.want - Left(g)
+        if n > 0 then moved[#moved + 1] = ("%d %s"):format(n, SD:ItemName(g.id)) end
     end
-    local m = t.move
+    job = nil
+    if #moved > 0 then
+        SD:Print((j.put and "Put %s in your bank." or "Took %s out of your bank."):format(table.concat(moved, ", ")))
+    end
+    if problem then SD:Print(problem) end
+    if j.after then j.after() end
+end
+
+local function MoveNext()
+    local j = job
+    if not j then return end
+    if not bankOpen then
+        return Finish(j.put and "The bank closed before all your extras were in." or "The bank closed before everything was out.")
+    end
+    local again = j.put and "open the bank again" or "click Take it out"
+    local function Wait(problem)
+        j.tries = j.tries + 1
+        if j.tries > MAX_POLLS then return Finish(problem) end
+        C_Timer.After(POLL, MoveNext)
+    end
+    local m = j.move
     if m then
-        if SD:Count(m.id) <= m.before or SlotLocked(m.bag, m.slot) or SlotLocked(m.toBag, m.toSlot) then
-            return Wait(("The game didn't hand over %s. Click Take it out to try again."):format(SD:ItemName(m.id)))
+        if Left(m.goal) >= m.left or SlotLocked(m.bag, m.slot) or SlotLocked(m.toBag, m.toSlot) then
+            return Wait(("The game didn't hand over %s. To try again, %s."):format(SD:ItemName(m.goal.id), again))
         end
-        t.move, t.tries = nil, 0
+        j.move, j.tries = nil, 0
     end
     -- never touch something you're holding
-    if GetCursorInfo() then return Wait("Put down what you're holding, then click Take it out.") end
-    for _, g in ipairs(t.goals) do
-        local need = g.goal - SD:Count(g.id)
+    if GetCursorInfo() then return Wait(("Put down what you're holding, then %s."):format(again)) end
+    local fromBags, toBags = BankBags(), OwnBags()
+    if j.put then fromBags, toBags = toBags, fromBags end
+    local full
+    for _, g in ipairs(j.goals) do
+        local need = Left(g)
         if need > 0 then
-            local from = BankStack(g.id, need)
+            local from = StackIn(fromBags, g.id, need)
             if not from then
-                return Wait(("Couldn't find enough %s in your bank."):format(SD:ItemName(g.id)))
+                return Wait(("Couldn't find enough %s in your %s."):format(SD:ItemName(g.id), j.put and "bags" or "bank"))
             end
-            local to = BagSpace(g.id, math.min(need, from.count))
-            if not to then return Finish("Your bags are full. Make room, then click Take it out.") end
-            t.move = { id = g.id, before = SD:Count(g.id), bag = from.bag, slot = from.slot, toBag = to.bag, toSlot = to.slot }
-            t.tries = 0
-            if to.count < from.count then
-                C_Container.SplitContainerItem(from.bag, from.slot, to.count)
-            else
-                C_Container.PickupContainerItem(from.bag, from.slot)
+            local to = SpaceIn(toBags, g.id, math.min(need, from.count))
+            if to then
+                j.move = { goal = g, left = need, bag = from.bag, slot = from.slot, toBag = to.bag, toSlot = to.slot }
+                j.tries = 0
+                if to.count < from.count then
+                    C_Container.SplitContainerItem(from.bag, from.slot, to.count)
+                else
+                    C_Container.PickupContainerItem(from.bag, from.slot)
+                end
+                if GetCursorInfo() == "item" then
+                    C_Container.PickupContainerItem(to.bag, to.slot)
+                    if GetCursorInfo() then ClearCursor() end   -- refused: back where it was
+                end
+                C_Timer.After(POLL, MoveNext)
+                return
             end
-            if GetCursorInfo() == "item" then
-                C_Container.PickupContainerItem(to.bag, to.slot)
-                if GetCursorInfo() then ClearCursor() end   -- refused: back where it was
-            end
-            C_Timer.After(POLL, TakeNext)
-            return
+            full = true   -- another item may still fit on a stack of its own
         end
     end
-    Finish()
+    Finish(full and (j.put and "Your bank is full, so some extras stayed in your bags."
+        or "Your bags are full. Make room, then click Take it out.") or nil)
 end
 
--- items: { [itemID] = how many to take }
-function SD:TakeFromBank(items)
-    if taking or not bankOpen or not items then return end
+-- items: { [itemID] = how many to move }; after: what to do once it's done or stopped
+local function StartMoving(items, put, after)
+    if job or not bankOpen or not items then return end
     local goals = {}
     for id, n in pairs(items) do
-        goals[#goals + 1] = { id = id, want = n, goal = self:Count(id) + n }
+        goals[#goals + 1] = { id = id, want = n, goal = SD:Count(id) + (put and -n or n) }
     end
     table.sort(goals, function(a, b) return a.id < b.id end)
-    taking = { goals = goals, tries = 0 }
-    TakeNext()
+    job = { put = put, goals = goals, tries = 0, after = after }
+    MoveNext()
 end
+
+function SD:TakeFromBank(items) StartMoving(items, false) end
+
+-- What your bags hold beyond the number you keep: { [itemID] = how many }.
+-- An entry at 0 isn't tracked, so it's left alone. This reads your own number, not
+-- SD:Target: with Reagent Economy, Flash Powder beyond it still goes in. When Restocker
+-- keeps more of an item, its number wins, so the two don't move it back and forth.
+function SD:ExtraSupplies()
+    local extra = {}
+    for _, entry in ipairs(self:AllEntries()) do
+        local best = self:EntryItem(entry)
+        local keep = self.db.targets[entry.key] or 0
+        if keep > 0 then
+            local over = self:Have(entry) - math.max(keep, self:RestockerAmount(best) or 0)
+            -- lower ranks go first, when they count toward your number
+            for _, rank in ipairs(entry.isPoison and not self.db.ignoreLowerRanks and entry.ranks or {}) do
+                local n = rank.item ~= best and math.min(over, self:Count(rank.item)) or 0
+                if n > 0 then extra[rank.item], over = n, over - n end
+            end
+            if over > 0 then extra[best] = over end
+        end
+    end
+    return extra
+end
+
+function SD:DepositExtras(after) StartMoving(self:ExtraSupplies(), true, after) end
 
 do
     local BANKER = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.Banker or 8
+    local function TakeGuideItems()
+        if not (bankOpen and SD:StepsOpen()) then return end
+        SD:RefreshSteps()
+        if SD.db.takeFromBank ~= false then SD:TakeFromBank(SD:BankStepItems()) end
+    end
     local function Opened()
         if bankOpen then return end
         bankOpen = true
         -- a moment for the game to list the bank
         C_Timer.After(0.3, function()
-            if not (bankOpen and SD:StepsOpen()) then return end
-            SD:RefreshSteps()
-            if SD.db.takeFromBank ~= false then SD:TakeFromBank(SD:BankStepItems()) end
+            if not bankOpen then return end
+            -- extras go in first: that makes room for what comes out
+            if SD.db.depositExtra then SD:DepositExtras(TakeGuideItems) else TakeGuideItems() end
         end)
     end
     local function Closed()

@@ -4,6 +4,11 @@ All notable changes to ShadyDealer. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.5.0-beta.2] - 2026-12-24
+
+### Added
+- Put my extras in the bank: open the bank, and any Flash Powder, Blinding Powder, Thistle Tea or poison you carry beyond the number you keep goes in, splitting stacks so exactly your number stays in your bags. Supplies set to 0 and reagents are left alone. Off until you turn it on, under Vendors > Auto Buy.
+
 ## [1.5.0-beta.1] - 2026-12-24
 
 ### Changed

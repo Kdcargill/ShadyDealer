@@ -1455,6 +1455,76 @@ do
     slots = { [0] = {}, [6] = { P(20) } }
     FireEvent("BANKFRAME_OPENED"); FireEvent("BANKFRAME_CLOSED")
     assert(Sum(0, 4, id) == 0, "guide closed: nothing moves")
+    -- extras go in: exactly your number stays, with the guide closed or open
+    local function Put(target, bags, bank, tabs)
+        slots, sizes, cursor = { [0] = bags, [6] = bank[1], [7] = bank[2] }, { [0] = 6, [6] = tabs or 4, [7] = tabs or 4 }, nil
+        SD.db.targets.blinding = target
+        FireEvent("BANKFRAME_OPENED"); FireEvent("BANKFRAME_CLOSED")
+        return Sum(0, 4, id), Sum(6, 14, id)
+    end
+    local function Is(a, b, wantA, wantB, what) assert(a == wantA and b == wantB, what .. ": " .. a .. " / " .. b) end
+    assert(SD.db.depositExtra == false, "off until you turn it on")
+    local a, b = Put(10, { P(15) }, { {} })
+    Is(a, b, 15, 0, "off: nothing goes in")
+    SD.db.depositExtra = true
+    a, b = Put(10, { P(15) }, { {} }); Is(a, b, 10, 5, "splits a stack")
+    assert(PRINTS[#PRINTS]:find("Put 5 .* in your bank"), PRINTS[#PRINTS])
+    a, b = Put(20, { P(20), P(7) }, { { P(18) } }); Is(a, b, 20, 25, "a whole small stack")
+    a, b = Put(10, { P(20), P(20), P(5) }, { { P(18) } }); Is(a, b, 10, 53, "several stacks")
+    local said = #PRINTS
+    a, b = Put(10, { P(10) }, { {} }); Is(a, b, 10, 0, "exactly your number")
+    a, b = Put(10, { P(4) }, { { P(9) } }); Is(a, b, 4, 9, "short: nothing goes in")
+    a, b = Put(0, { P(15) }, { {} }); Is(a, b, 15, 0, "0 = not tracked, left alone")
+    assert(#PRINTS == said, "nothing to say when nothing moves")
+    a, b = Put(10, { P(20) }, { { P(17) } }, 1); Is(a, b, 10, 27, "fills a stack, then a slot in the next tab")
+    a, b = Put(10, { P(20) }, { { P(17) }, { P(20) } }, 1); Is(a, b, 17, 40, "bank full: what fits goes in")
+    assert(PRINTS[#PRINTS]:find("bank is full"), PRINTS[#PRINTS])
+    stuck = true
+    a, b = Put(10, { P(20) }, { {} }); Is(a, b, 20, 0, "refused")
+    assert(PRINTS[#PRINTS]:find("open the bank again"), PRINTS[#PRINTS])
+    stuck = false
+    -- reopening the bank, or having the guide open, never undoes it
+    SD:OpenSteps({ blind }, "Restock")
+    a, b = Put(10, { P(15) }, { { P(3) } }); Is(a, b, 10, 8, "guide open: in, and not out again")
+    FireEvent("BANKFRAME_OPENED"); FireEvent("BANKFRAME_CLOSED")
+    Is(Sum(0, 4, id), Sum(6, 14, id), 10, 8, "opened again")
+    SD:CloseSteps()
+    -- one supply goes in and the guide's comes out, on the same visit with full bags
+    local savedFlash = SD.db.targets.flash
+    SD.db.targets.flash = 5
+    slots = { [0] = { { itemID = 5140, stackCount = 8 }, { itemID = 5140, stackCount = 5 } }, [6] = { P(9) } }
+    sizes = { [0] = 2, [6] = 4 }
+    SD.db.targets.blinding = 4
+    SD:OpenSteps({ blind }, "Restock")
+    FireEvent("BANKFRAME_OPENED"); FireEvent("BANKFRAME_CLOSED")
+    SD:CloseSteps()
+    assert(Sum(0, 4, 5140) == 5 and Sum(0, 4, id) == 4, "deposit makes room for the withdrawal")
+    -- Reagent Economy: Flash Powder isn't tracked, but what's beyond your number still goes in
+    local savedEconomy = SD.HasReagentEconomy
+    SD.HasReagentEconomy = function() return true end
+    slots = { [0] = { { itemID = 5140, stackCount = 8 } }, [6] = {} }
+    assert(SD:ExtraSupplies()[5140] == 3, "Flash Powder with the perk")
+    SD.HasReagentEconomy = savedEconomy
+    -- Restocker keeps more: its number wins
+    local savedAmount = SD.RestockerAmount
+    SD.RestockerAmount = function(_, item) return item == 5140 and 7 or nil end
+    assert(SD:ExtraSupplies()[5140] == 1, "Restocker's larger number")
+    SD.RestockerAmount = savedAmount
+    -- poisons: only your best rank, unless lower ranks count; then those go first
+    local instant = SD.BY_KEY.instant
+    local best, savedInstant, savedIgnore = SD:EntryItem(instant), SD.db.targets.instant, SD.db.ignoreLowerRanks
+    local low = instant.ranks[1].item
+    assert(low ~= best, "a lower rank to test with")
+    SD.db.targets.instant = 10
+    slots = { [0] = { { itemID = best, stackCount = 12 }, { itemID = low, stackCount = 5 } }, [6] = {} }
+    SD.db.ignoreLowerRanks = true
+    local extra = SD:ExtraSupplies()
+    assert(extra[best] == 2 and not extra[low], "best rank only")
+    SD.db.ignoreLowerRanks = false
+    extra = SD:ExtraSupplies()
+    assert(extra[low] == 5 and extra[best] == 2, "lower ranks first")
+    SD.db.targets.instant, SD.db.ignoreLowerRanks, SD.db.targets.flash = savedInstant, savedIgnore, savedFlash
+    SD.db.depositExtra = false
     SD.db.targets.blinding = savedTarget
     C_Container, Enum, BAGS, BANK = savedCI, savedEnum, savedBags, savedBank
     GetCursorInfo, ClearCursor, C_Item.GetItemMaxStackSizeByID = nil, nil, nil
