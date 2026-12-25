@@ -9,7 +9,7 @@ A rogue supplies addon for **World of Warcraft: Forever**. It has its own menu w
 <p align="center">
   <img src="screenshots/steps-guide.png" alt="The step-by-step restock guide: an arrow, the distance, the next vendor and what to buy there" width="419">
   &nbsp;
-  <img src="screenshots/tracker-bar.png" alt="The tracker bar: the Restock strip, the vendor button and poison counts with the main and off hand ones marked" width="195">
+  <img src="screenshots/tracker-bar.png" alt="The tracker bar: the Restock strip, the vendor and Pick Lock buttons and poison counts with the main and off hand ones marked" width="195">
 </p>
 
 ## What it does
@@ -59,8 +59,12 @@ Your wheel and Space go back to normal as soon as a batch ends, when you close P
 | **Supplies.** Set how many of each powder and poison to keep; craft or find a seller from the same row. | **Poisons.** Your best rank of each poison, what's missing, and which poison goes on each weapon. |
 | ![Vendors: shopping list and nearest vendors](screenshots/vendors.png) | ![Alerts: dungeon check, low supplies, poison timers](screenshots/alerts.png) |
 | **Vendors.** The shopping list and the nearest vendors that sell it, each with a waypoint. | **Alerts.** Warnings before a dungeon, when supplies run low, and when poisons wear off. |
-| ![Tracker bar settings](screenshots/tracker-bar-settings.png) | |
-| **Tracker bar.** Size, layout and which buttons show. | |
+| ![Tracker bar settings](screenshots/tracker-bar-settings.png) | ![A Pick Lock icon beside the trade window](screenshots/lockbox-trade.png) |
+| **Tracker bar.** Size, layout and which buttons show. | **Lockboxes in trades.** The Pick Lock icon glows when you can pick the box in the "Will not be traded" slot. |
+
+![The lockbox window beside the mailbox](screenshots/lockbox-mail.png)
+
+**Lockboxes by mail.** One button takes the box out, picks it, and mails it back unopened to whoever sent it.
 
 ## Install
 **Easiest:** install ShadyDealer from [CurseForge](https://www.curseforge.com/wow/addons/shadydealer) with the CurseForge app, which also keeps it up to date.

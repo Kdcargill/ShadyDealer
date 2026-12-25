@@ -4,7 +4,9 @@ All notable changes to ShadyDealer. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
-## [1.5.0-beta.2] - 2026-12-25
+## [1.5.0] - 2026-12-25
+
+The same addon files as 1.5.0-beta.2, now for everyone. This covers everything since 1.4.0.
 
 ### Added
 - Lockboxes by mail: when someone has mailed you a locked box, a small window opens beside the mailbox. Keep clicking its one button to take the box out, pick it, and send it back unopened to whoever sent it. It remembers the sender of each box, even two of the same kind from different people. Boxes above your Lockpicking stay in the mail, and Skip leaves one alone. The letter you send back says "Lockpicking brought to you by The ShadyDealer"; switch that off under Settings > Tracker Bar if you like. The game won't mail a box in the first moments after you pick it, so it keeps trying by itself for about a minute. If the mailbox refuses a box, it stays in your bags and you see the game's reason. A ShadyDealer button in the mailbox's title bar opens and closes the window any time, even with no lockboxes. Switch it off under Settings > Tracker Bar.
@@ -12,20 +14,16 @@ All notable changes to ShadyDealer. The format follows [Keep a Changelog](https:
 - A Pick Lock icon in trades: when the other player puts a locked box in the "Will not be traded" slot, the icon shows beside the trade window. It glows when you can pick the box; when you can't, it's grey, and hovering over it says why and how much Lockpicking the box needs.
 - Put my extras in the bank: open the bank, and any Flash Powder, Blinding Powder, Thistle Tea or poison you carry beyond the number you keep goes in, splitting stacks so exactly your number stays in your bags. Supplies set to 0 and reagents are left alone. Off until you turn it on, under Vendors > Auto Buy.
 
-### Fixed
-- ShadyDealer notices every time you close the mailbox. When it missed that, it could think the mailbox was still open and not count what you bought at the Auction House as waiting in your mail.
-
-### Known issues
-- Before you mail lockboxes: some players have reported economy holds on their accounts after mailing them. Blizzard hasn't confirmed a link. ShadyDealer only mails a box when you click to send it back; to stay clear of the mail, switch the mailbox window off under Settings > Tracker Bar and pick boxes in trades instead.
-
-## [1.5.0-beta.1] - 2026-12-24
-
 ### Changed
 - With Reagent Economy, the guide's Make steps say why there's no Create All: the game makes only one free poison per press, for its own window and for addons.
 
 ### Fixed
 - Finished steps in the guide keep the amount they started with: "Make 20 Wound Poison IV", not "Make 1".
 - Supplies > Poisons shows "free to make" in full with Reagent Economy (the longer text was cut off).
+- ShadyDealer notices every time you close the mailbox. When it missed that, it could think the mailbox was still open and not count what you bought at the Auction House as waiting in your mail.
+
+### Known issues
+- Before you mail lockboxes: some players have reported economy holds on their accounts after mailing them. Blizzard hasn't confirmed a link. ShadyDealer only mails a box when you click to send it back; to stay clear of the mail, switch the mailbox window off under Settings > Tracker Bar and pick boxes in trades instead.
 
 ## [1.4.0] - 2026-12-24
 
