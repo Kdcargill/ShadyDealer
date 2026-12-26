@@ -1954,6 +1954,60 @@ do
     TAKEN = nil
     SD:LayoutHUD()
 end
+-- Dec 26: what your bags can make comes before any trip
+do
+    local inst, blind = SD.BY_KEY.instant, SD.BY_KEY.blinding
+    local savedBags, savedBank, t = BAGS, BANK, SD.db.targets
+    local ti, tb = t.instant, t.blinding
+    local oldTrain = SD.TrainableRanks
+    SD.TrainableRanks = function() return {} end
+    SD:CloseSteps()
+    t.instant, t.blinding = 20, 10
+    local rank = SD:BestRank(inst)
+    local powder = SD:EntryItem(blind)
+    local function Plan()
+        local out = {}
+        for _, s in ipairs(SD:PlanSteps({ blind, inst })) do
+            out[#out + 1] = s.kind .. (s.kind == "craft" and (":" .. s.entry.key .. ":" .. s.count) or "")
+        end
+        return table.concat(out, " ")
+    end
+    local function Carry(crafts)
+        BAGS = {}
+        for id, per in pairs(rank.reagents) do BAGS[id] = per * crafts end
+    end
+    -- Kevin's case: powder in the bank, poison reagents in the bags
+    BANK = { [powder] = 10 }
+    Carry(20)
+    assert(Plan() == "craft:instant:20 bank", "make first, bank last: " .. Plan())
+    -- reagents in the bank: that trip still comes before the poison
+    BAGS, BANK = {}, {}
+    for id, per in pairs(rank.reagents) do BANK[id] = per * 20 end
+    BANK[powder] = 10
+    assert(Plan() == "bank craft:instant:20", "fetch, then make: " .. Plan())
+    -- enough for 8 of 20: those now, the rest after the trip
+    Carry(8); BANK = { [powder] = 10 }
+    local p = Plan()
+    assert(p:find("^craft:instant:8 bank ") and p:find("vendor") and p:find("craft:instant:12$"), "split: " .. p)
+    SD:OpenSteps({ blind, inst }, "x")
+    local steps, done = SD:CurrentSteps()
+    assert(steps[1].part and steps[1].key ~= steps[#steps].key, "two steps, two keys")
+    -- fetching the rest first: one whole batch, and nothing ticked as made
+    Carry(20); SD:Changed("bags")
+    steps, done = SD:CurrentSteps()
+    assert(steps[1].count == 20 and not steps[1].part, "whole batch now")
+    for _, d in ipairs(done) do assert(not d.title:find("^Make"), "not made: " .. d.title) end
+    -- making the part ticks it off
+    Carry(8); SD:OpenSteps({ blind, inst }, "x")
+    BAGS = { [rank.item] = 8 }; SD:Changed("bags")
+    steps, done = SD:CurrentSteps()
+    assert(#done == 1 and done[1].title:find("^Make 8 "), "part made: " .. tostring(done[1] and done[1].title))
+    assert(steps[1].kind == "bank" and steps[#steps].count == 12, "then the trip and the other 12")
+    SD:CloseSteps()
+    SD.TrainableRanks = oldTrain
+    t.instant, t.blinding = ti, tb
+    BAGS, BANK = savedBags, savedBank
+end
 return table.concat(PRINTS, "\n")
 '''
 out = lua.execute(TEST)

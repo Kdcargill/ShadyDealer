@@ -4,6 +4,11 @@ All notable changes to ShadyDealer. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.6.0-beta.1] - 2026-12-25
+
+### Changed
+- The guide puts what you can make right now first. Poisons, powder and tea you already carry the reagents for come before any trip to the bank, mailbox, trainer, vendor or Auction House, so a trip you can't make in a dungeon no longer holds them up. If your bags only cover part of a batch, the guide makes that part first and the rest after the trip.
+
 ## [1.5.0] - 2026-12-25
 
 The same addon files as 1.5.0-beta.2, now for everyone. This covers everything since 1.4.0.

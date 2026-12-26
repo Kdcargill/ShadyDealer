@@ -25,7 +25,7 @@ local function StepKey(step)
     if step.kind == "bank" then return "bank" end
     if step.kind == "mail" then return "mail" end
     if step.kind == "learn" then return "learn" .. step.entry.key .. (step.rank and step.rank.recipe or "") end
-    if step.entry then return step.kind .. step.entry.key end
+    if step.entry then return step.kind .. step.entry.key .. (step.part and "part" or "") end
     return step.kind
 end
 
@@ -40,9 +40,43 @@ local function NameOf(entry)
     return SD:ItemName(entry.isPoison and SD:EntryItem(entry) or entry.item)
 end
 
--- The steps to bring `entries` up to their targets, in order: vendor stops,
--- the Auction House, then crafting. Each step:
--- { kind = "vendor"|"auction"|"craft"|"learn"|"done", place, items, entry, count, key }
+-- Sort crafts into what your bags have the reagents for now, and what has to wait
+-- for a trip. Whole batches claim shared reagents first; then a batch you can only
+-- start is split: a `part` step now, and the rest after the trip.
+function SD:SplitCrafts(crafts)
+    local left, now, later = {}, {}, {}
+    local function Claim(c, partly)
+        local reagents = self:ReagentsFor(c.rank)
+        local times = self:CraftsFor(c.rank, c.count)
+        local n = times
+        for id, per in pairs(reagents) do
+            left[id] = left[id] or self:Count(id)
+            n = math.min(n, math.floor(left[id] / per))
+        end
+        if n < 1 or (n < times and not partly) then return 0 end
+        for id, per in pairs(reagents) do left[id] = left[id] - per * n end
+        return n < times and n * (c.rank.makes or 1) or c.count
+    end
+    local waiting = {}
+    for _, c in ipairs(crafts) do
+        if c.ready and Claim(c) > 0 then now[#now + 1] = { kind = "craft", entry = c.entry, count = c.count }
+        else waiting[#waiting + 1] = c end
+    end
+    for _, c in ipairs(waiting) do
+        local n = c.ready and Claim(c, true) or 0
+        if n > 0 then
+            now[#now + 1] = { kind = "craft", entry = c.entry, count = n, part = true, short = self:Shortfall(c.entry) }
+        end
+        later[#later + 1] = { kind = "craft", entry = c.entry, count = c.count - n }
+    end
+    return now, later
+end
+
+-- The steps to bring `entries` up to their targets, in order: what you can make
+-- from your bags right now (no trip should hold that up in a dungeon), then the
+-- trainer, mailbox, bank, vendors and Auction House, then the crafts that needed
+-- them. Each step:
+-- { kind = "vendor"|"auction"|"bank"|"mail"|"craft"|"learn"|"done", place, items, entry, count, key }
 function SD:PlanSteps(entries)
     local steps, totals, direct, crafts, learn, bank, mail = {}, {}, {}, {}, {}, {}, {}
     -- What's already yours: waiting in the mailbox first (Auction House buys), then the bank.
@@ -76,7 +110,7 @@ function SD:PlanSteps(entries)
                     totals[reagent] = (totals[reagent] or 0) + per * times
                 end
                 if up then learn[#learn + 1] = { entry = entry, rank = up.rank } end
-                crafts[#crafts + 1] = { entry = entry, count = short, known = known ~= nil or up ~= nil, rank = rank }
+                crafts[#crafts + 1] = { entry = entry, count = short, ready = known ~= nil and not up, rank = rank }
                 if not known and not up then learn[#learn + 1] = { entry = entry, rank = entry.ranks[1] } end
             end
         end
@@ -89,7 +123,9 @@ function SD:PlanSteps(entries)
     end
     for id, n in pairs(direct) do missing[id] = (missing[id] or 0) + n end
 
-    -- learning comes first: it changes what you buy
+    local now, later = self:SplitCrafts(crafts)
+    for _, step in ipairs(now) do steps[#steps + 1] = step end
+    -- learning comes before the shopping: it changes what you buy
     local trainer = self:NearestNPC(self.TRAINERS)
     for _, l in ipairs(learn) do
         steps[#steps + 1] = { kind = "learn", entry = l.entry, rank = l.rank, place = trainer }
@@ -130,9 +166,7 @@ function SD:PlanSteps(entries)
     if next(auction) then
         steps[#steps + 1] = { kind = "auction", place = self:NearestNPC(self.AUCTIONEERS), items = auction }
     end
-    for _, c in ipairs(crafts) do
-        steps[#steps + 1] = { kind = "craft", entry = c.entry, count = c.count }
-    end
+    for _, step in ipairs(later) do steps[#steps + 1] = step end
     if #steps == 0 then steps[1] = { kind = "done" } end
     for _, step in ipairs(steps) do step.key = StepKey(step) end
     return steps
@@ -183,6 +217,7 @@ function SD:DescribeStep(step)
         if made ~= crafts then title = title .. (" (%d crafts)"):format(crafts) end
         return title, ("In %s (opens when you click below)"):format(step.entry.cook and "Cooking" or "Poisons"),
             SD:IsFree(SD:BestRank(step.entry)) and "Click Make once, then keep rolling the mouse wheel (or tapping Space) until it's done: the game has no Create All for free poisons, only one per press. Stand still, and keep the pointer off the Poisons window: there the wheel scrolls its list."
+                or step.part and "Click Make once and stand still. Your bags have the reagents for these now; the rest come after your trip."
                 or "Click Make once and stand still: it makes the whole batch."
     elseif step.kind == "learn" then
         local what = step.rank and self:ItemName(step.rank.item) or NameOf(step.entry)
@@ -525,7 +560,9 @@ function SD:RefreshSteps(moved)
         local still = {}
         for _, st in ipairs(S.steps) do still[st.key] = true end
         for _, st in ipairs(old) do
-            if st.kind ~= "done" and not still[st.key] then
+            -- a part batch also goes when you fetch the rest first: only done if you made some
+            local skipped = st.part and self:Shortfall(st.entry) >= st.short
+            if st.kind ~= "done" and not still[st.key] and not skipped then
                 S.done[#S.done + 1] = { title = S.titles[st.key] or ShortTitle(st) }
                 S.titles[st.key] = nil
             end
