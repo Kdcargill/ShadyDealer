@@ -566,6 +566,11 @@ end
 -------------------------------------------------------------------------------
 local warned = {}       -- [key] = true while that warning stands
 local lastWeaponWarn = 0
+local loading, loads = true, 0   -- true from the start of a loading screen until 3 s after it
+local rechecking
+
+-- During a loading screen the game counts everything in your bags as 0.
+function SD:BagsReady() return not loading end
 
 function SD:Alert(msg, key)
     if key and warned[key] then return end
@@ -575,14 +580,15 @@ function SD:Alert(msg, key)
     if self.db.alertSound and PlaySound and SOUNDKIT then PlaySound(SOUNDKIT.RAID_WARNING or 8959, "Master") end
 end
 
-function SD:CheckStock()
-    if not self.db.alertLowStock then return end
+-- What's newly low is looked at again 2 s later, and only said if it's still low.
+function SD:CheckStock(sure)
+    if not self.db.alertLowStock or loading then return end
     local fresh, free = {}, false
     for _, entry in ipairs(self:AllEntries()) do
         local key = "low:" .. entry.key
         if self:Available(entry) and self:IsLow(entry) then
             if not warned[key] then
-                warned[key] = true
+                if sure then warned[key] = true end
                 local have, name = self:Have(entry), self:ItemName(self:EntryItem(entry))
                 fresh[#fresh + 1] = ("%s %d/%d"):format(name, have, self:Target(entry))
                 if entry.isPoison and self:IsFree(self:BestRank(entry)) then free = true end
@@ -591,7 +597,11 @@ function SD:CheckStock()
             warned[key] = nil
         end
     end
-    if #fresh > 0 then
+    if #fresh > 0 and not sure then
+        if rechecking then return end
+        rechecking = true
+        C_Timer.After(2, function() rechecking = nil; SD:CheckStock(true) end)
+    elseif #fresh > 0 then
         -- free poisons (Reagent Economy) need making, not a vendor
         self:Alert("Low on " .. table.concat(fresh, ", ") .. (free and ". Your poisons are free to make: middle-click them on the bar."
             or ". Click the coin pouch on the bar for the nearest vendor."))
@@ -631,7 +641,7 @@ function SD:ShowWeaponIcons()
 end
 
 function SD:CheckWeapons()
-    if InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
+    if loading or InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
     local missingOn, expiringOn = self:WeaponAlert("alertMissingPoison"), self:WeaponAlert("alertExpiring")
     if not (missingOn or expiringOn) then return end
     if (UnitLevel("player") or 1) < 20 then return end
@@ -972,6 +982,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if not SD.isRogue then return end
         ev:RegisterEvent("BAG_UPDATE_DELAYED")
         ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+        ev:RegisterEvent("PLAYER_LEAVING_WORLD")
         ev:RegisterEvent("PLAYER_REGEN_ENABLED")
         ev:RegisterEvent("UNIT_INVENTORY_CHANGED")
         ev:RegisterEvent("MERCHANT_SHOW")
@@ -1000,7 +1011,15 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "UNIT_INVENTORY_CHANGED" then
         if arg1 == "player" then Queue() end
     elseif event == "PLAYER_ENTERING_WORLD" then
-        C_Timer.After(3, function() Refresh(); SD:CheckWeapons() end)
+        loads = loads + 1
+        local this = loads
+        C_Timer.After(3, function()
+            if this ~= loads then return end   -- another loading screen started
+            loading = false
+            Refresh(); SD:CheckWeapons()
+        end)
+    elseif event == "PLAYER_LEAVING_WORLD" then
+        loading, loads = true, loads + 1
     elseif SD.isRogue then
         Queue()
     end

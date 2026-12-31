@@ -616,7 +616,7 @@ end
 
 local lastDungeonCheck = 0
 function SD:CheckBeforeDungeon(why)
-    if self.db.alertDungeon == false then return end
+    if self.db.alertDungeon == false or not self:BagsReady() then return end
     if GetTime() - lastDungeonCheck < 60 then return end   -- one check per trip
     local low = self:LowForDungeon()
     if #low == 0 then return end

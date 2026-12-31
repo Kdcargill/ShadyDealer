@@ -188,7 +188,9 @@ for f in FILES:
 TEST = r'''
 local SD = ShadyDealer
 FireEvent("ADDON_LOADED", "ShadyDealer")
+IsInInstance = IsInInstance or function() return false, "none" end
 FireEvent("PLAYER_LOGIN")
+FireEvent("PLAYER_ENTERING_WORLD")
 assert(SD.isRogue, "rogue")
 assert(ShadyDealerBar, "bar made")
 -- minimap button: a named button on the Minimap, as EllesmereUI's collector needs
@@ -2007,6 +2009,56 @@ do
     SD.TrainableRanks = oldTrain
     t.instant, t.blinding = ti, tb
     BAGS, BANK = savedBags, savedBank
+end
+-- loading screens: bags read as empty, so nothing is said until they're back
+do
+    local savedBags, savedAlert, after, savedCount = BAGS, SD.Alert, C_Timer.After, SD.db.alertLowStock
+    local said, queue, now = {}, {}, 0
+    SD.db.alertLowStock = true
+    SD.Alert = function(_, msg) said[#said + 1] = msg end
+    C_Timer.After = function(t, fn) queue[#queue + 1] = { now + t, fn } end
+    local function Pass(secs)
+        local stop = now + secs
+        while true do
+            local best
+            for i, q in ipairs(queue) do if q[1] <= stop and (not best or q[1] < queue[best][1]) then best = i end end
+            if not best then break end
+            local q = table.remove(queue, best); now = q[1]; q[2]()
+        end
+        now = stop
+    end
+    local full = {}
+    for _, e in ipairs(SD:AllEntries()) do
+        if e.item then full[e.item] = 1000 end
+        for _, r in ipairs(e.ranks or {}) do if r.item then full[r.item] = 1000 end end
+    end
+    local function Low() local n = 0; for _, m in ipairs(said) do if m:find("Low on", 1, true) or m:find("low on", 1, true) then n = n + 1 end end return n end
+    BAGS = full; FireEvent("BAG_UPDATE_DELAYED"); Pass(10); said = {}
+    -- a long loading screen with bag events in it
+    FireEvent("BAG_UPDATE_DELAYED"); FireEvent("PLAYER_LEAVING_WORLD"); BAGS = {}
+    Pass(5); FireEvent("UNIT_INVENTORY_CHANGED", "player"); FireEvent("GROUP_JOINED"); Pass(20)
+    FireEvent("PLAYER_ENTERING_WORLD"); FireEvent("BAG_UPDATE_DELAYED"); Pass(1)
+    BAGS = full; Pass(20)
+    assert(Low() == 0, "false warning: " .. table.concat(said, " | "))
+    -- bags still empty when the wait ends, back a second later
+    FireEvent("PLAYER_LEAVING_WORLD"); BAGS = {}; Pass(5); FireEvent("PLAYER_ENTERING_WORLD"); Pass(4)
+    BAGS = full; Pass(20)
+    assert(Low() == 0, "slow bags: " .. table.concat(said, " | "))
+    -- two loading screens in a row: the first one's timer doesn't end the second's wait
+    FireEvent("PLAYER_ENTERING_WORLD"); Pass(1); FireEvent("PLAYER_LEAVING_WORLD"); BAGS = {}
+    Pass(3); assert(not SD:BagsReady(), "still loading"); Pass(10)
+    FireEvent("PLAYER_ENTERING_WORLD"); BAGS = full; Pass(20)
+    assert(Low() == 0 and SD:BagsReady(), "second loading screen")
+    -- really running out still warns, once, also across a loading screen
+    BAGS = {}; FireEvent("BAG_UPDATE_DELAYED"); Pass(10)
+    assert(Low() == 1, "a real warning: " .. Low())
+    FireEvent("PLAYER_LEAVING_WORLD"); Pass(5); FireEvent("PLAYER_ENTERING_WORLD"); Pass(20)
+    assert(Low() == 1, "said once")
+    -- ran out just before the loading screen: said after it
+    BAGS = full; FireEvent("BAG_UPDATE_DELAYED"); Pass(10); said = {}
+    BAGS = {}; FireEvent("PLAYER_LEAVING_WORLD"); Pass(5); FireEvent("PLAYER_ENTERING_WORLD"); Pass(20)
+    assert(Low() == 1, "real warning after loading: " .. Low())
+    C_Timer.After, SD.Alert, BAGS, SD.db.alertLowStock = after, savedAlert, savedBags, savedCount
 end
 return table.concat(PRINTS, "\n")
 '''

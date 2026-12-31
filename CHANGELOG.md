@@ -4,6 +4,11 @@ All notable changes to ShadyDealer. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.6.0-beta.2] - 2026-12-31
+
+### Fixed
+- No more false "Low on ... 0/20" warnings when you walk out of a dungeon or go through any other loading screen. ShadyDealer now waits for your bags to load, and looks twice before it says you're low.
+
 ## [1.6.0-beta.1] - 2026-12-25
 
 ### Changed
